@@ -233,7 +233,7 @@ Short-range LJ kernels use transposed structure-of-arrays neighbor tables, top-2
 For $O(N \log N)$ GPU SPME, the single- and double-precision SPME modules couple zero-copy device 3D real-to-complex/complex-to-real \code{cuFFT} transforms (\code{libcufft.so.11}) with six GPU optimizations: (i) a bit-indexed IEEE-754 single-precision cubic Hermite lookup table for the real-space Coulomb kernel $H(r^2) = [\erfc(\alpha r)/r + (2\alpha/\sqrt{\pi}) e^{-\alpha^2 r^2}]/r^2$ ($704$ bins from $2^{-10}~\mathrm{nm}^2$, falling back to exact \code{sqrt.rn}/\code{div.rn} at close range), eliminating per-pair square roots and divisions across all nine water--water electrostatic pairs; (ii) vectorized \code{float4} read-only cache loads (\code{\_\_ldg}) and 32-thread warp-per-molecule shuffle reductions without global atomics; (iii) register-only molecule-combined order-5 B-spline charge spreading (with an exact fallback when hydrogen and oxygen base grid indices differ by more than one cell) and unrolled force gathering; (iv) dual non-default CUDA streams overlapping real-space and reciprocal-space work inside CUDA graphs; (v) a shared-memory tiled warp-parallel Verlet list builder certified via \code{certifiedDeltaRound}; and (vi) adaptive speculative multi-step CUDA graphs ($K \in \{20, 12, 6, 3\}$) with per-step displacement and coordinate-budget checks plus exact GPU state rollback upon rebuild.
 
 \paragraph{Software engineering and verification workflow.}
-The Lean~4 proofs, Warp GPU kernels, PTX inspection tooling, and benchmark suites were developed under the author's direction with assistance from large language models (Anthropic Claude Opus~4.5 / Sonnet~4.5 and Google Gemini~2.5~Pro) for proof-tactic drafting, GPU kernel refactoring, and test authoring.
+The Lean~4 proofs, Warp GPU kernels, PTX inspection tooling, and benchmark suites were developed under the author's direction with assistance from large language model tools (Google Gemini~4~Nano) for proof-tactic drafting, GPU kernel refactoring, and test authoring.
 Every theorem is independently machine-checked by the Lean~4 kernel with zero \code{sorry} under standard axioms only, and all PTX audits, differential checks, and GPU benchmarks were executed and verified directly by the author.
 
 \section{Trusted Computing Base and Boundaries}\label{sec:tcb}
@@ -432,7 +432,7 @@ All Lean~4 proofs, NVIDIA Warp GPU kernels, verification tools, benchmark datase
 End-to-end reproduction instructions for all proofs, PTX checks, differential suites, benchmarks, figures, and this manuscript are included in the repository.
 
 \begin{acknowledgement}
-Large language model tools (Anthropic Claude Opus~4.5 / Sonnet~4.5 and Google Gemini~2.5~Pro) assisted with manuscript prose editing, formatting, and critical review under the author's supervision; substantive software-engineering assistance is disclosed in Section~\ref{sec:ptx}.
+Large language model tools (Google Gemini~4~Nano) assisted with manuscript prose editing, formatting, and critical review under the author's supervision; substantive software-engineering assistance is disclosed in Section~\ref{sec:ptx}.
 The author takes full responsibility for all scientific claims, formal proofs, measurements, and software artifacts.
 \end{acknowledgement}
 
