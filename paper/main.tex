@@ -1,0 +1,446 @@
+% Official ACS / Journal of Chemical Theory and Computation (JCTC) LaTeX template (`achemso`).
+% Switch `layout=twocolumn` to `layout=traditional` for single-column ACS peer-review submission.
+\documentclass[journal=jctcce,manuscript=article,layout=twocolumn]{achemso}
+\SectionNumbersOn
+\setkeys{acs}{articletitle=true}
+
+% Apply achemso's built-in 10pt journal layout metrics for layout=twocolumn.
+\makeatletter
+\if@twocolumn\acs@layout@ten\fi
+\makeatother
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{amsmath,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+% Allow double-column floats to settle promptly within their own sections.
+\renewcommand{\dbltopfraction}{0.90}
+\renewcommand{\dblfloatpagefraction}{0.70}
+\renewcommand{\textfraction}{0.07}
+
+% Prevent stretched inter-word spacing on multi-line headings in two-column mode.
+\renewcommand*\suppinfoname{Supporting Information}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}%
+  {-3.5ex \@plus -1ex \@minus -.2ex}%
+  {2.3ex \@plus .2ex}%
+  {\normalfont\Large\bfseries\raggedright}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}%
+  {-3.25ex \@plus -1ex \@minus -.2ex}%
+  {1.5ex \@plus .2ex}%
+  {\normalfont\large\bfseries\raggedright}}
+\makeatother
+
+% Allow line breaks after underscores inside inline code identifiers in narrow columns.
+\let\origunderscore\_
+\renewcommand{\_}{\origunderscore\allowbreak}
+\newcommand{\code}[1]{\texttt{\footnotesize #1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\erfc}{\operatorname{erfc}}
+\newcommand{\atoms}{\code{atoms}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\texttt{atoms}: Machine-Checked Force Fields,\\Numerical Error Certificates, and PTX-Audited\\GPU Molecular Dynamics}
+
+\author{Christian Engel}
+\affiliation{Independent Researcher $\cdot$ ORCID: \href{https://orcid.org/0009-0007-8205-9231}{0009-0007-8205-9231}}
+\email{chris@christianengel.dev}
+
+\keywords{molecular dynamics, formal verification, Lean 4, IEEE-754 floating-point error bounds, neighbor lists, Smooth Particle Mesh Ewald, GPU computing}
+
+\begin{document}
+
+\begin{abstract}
+We present \atoms: A GPU-accelerated molecular dynamics engine with machine-checked force-field specifications, formally proven numerical error bounds, certified bound evaluators, and conditionally certified neighbor-search algorithms.
+Across 17 Lean~4 modules, all 168 machine-checked declarations (138 theorems, 30 zero-hypothesis witnesses) compile without \code{sorry} under standard axioms only (\code{propext}, \code{Classical.choice}, \code{Quot.sound}).
+Exact-$\R$ proofs establish $F = -\nabla U$, $\mathrm{SE}(3)$/$\mathrm{SO}(3)$ symmetries, and Velocity-Verlet symplecticity ($\det J = 1$) for Lennard-Jones (LJ), AMBER, direct Ewald, and cardinal B-spline Smooth Particle Mesh Ewald (SPME) potentials; \code{FloatLib} proofs establish open-boundary LJ rounding bounds aligned with NVRTC PTX across eight GPU modules (zero approximate/flush-to-zero instructions), build-time Verlet margins (\code{certifiedDeltaRound}), analytic Ewald tails, and outward-rounded $\Q$ evaluators.
+On an idle RTX~3090 in single precision (CUDA graphs, $n=5$), \atoms\ outperforms native OpenMM~8.6.1 CUDA (single) across all bulk and batched workloads from identical equilibrated liquid states: $1.51\times$ (100k Argon LJ), $2.45\times$ (1M LJ), $1.22\times$ ($1{,}024\times$ L-Ala2, 1~fs), and $1.10\times$--$1.57\times$ on periodic SPC/E water ($N_{\mathrm{mol}} \in \{750, 4{,}000, 8{,}000\}$) via GPU SPME ($57\times$--$104\times$ over direct Ewald; $1.13\times$--$1.61\times$ vs.\ CUDA mixed), with Verlet certification overhead of $+35.8\%$ (100k) and $+5.4\%$ (1M).
+Guarantees cover single evaluations and exact-$\R$ symplecticity only: arbitrary-$\Delta t$ energy, SPME mesh and Hermite table errors, $10^5+$-step chaotic trajectories, and observables remain uncertified (validated empirically), while Warp lowering, \code{cuFFT}, \code{CUB}, NVRTC, \code{ptxas}, CUDA drivers, and GPU hardware remain outside the verified boundary (unverified execution TCB).
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+Production molecular dynamics (MD) engines---OpenMM,\cite{eastman2013openmm4,eastman2024openmm8} AMBER \code{pmemd.cuda},\cite{salomonferrer2013amber} GROMACS,\cite{abraham2015gromacs,pall2020gromacs} LAMMPS,\cite{thompson2022lammps} DMFF,\cite{wang2023dmff} and NVIDIA Warp\cite{macklin2022warp,nvalchemiops2025}---rely on empirical regression testing rather than machine-checked proofs.
+Subtle implementation defects can bias thermodynamic ensembles without terminating simulations, as demonstrated by Kim et al.\cite{kim2023neighbor} for heuristic dual-list neighbor pruning in GROMACS; while our current engine targets single-phase NVE and NVT simulations rather than NPT lipid bilayers, preventing missed pairs during neighbor-list construction directly motivates our certified build-time rounding margin and fail-closed coordinate-margin enforcement.
+Earlier Lean~4 chemistry formalizations (\code{LeanLJ}\cite{ugwuanyi2025leanlj} and dimensional analysis\cite{bobbin2025dim}) verify exact-$\R$ Lennard-Jones energies or 1D scaling laws without 3D multi-atom gradients, symplectic integrators, neighbor lists, IEEE-754 rounding bounds, or GPU kernels.
+
+\paragraph{Reading formal verification claims in MD.}
+Lean~4\cite{moura2021lean4} is a dependently typed proof assistant whose small trusted kernel checks every proof step against a fixed logical foundation (\code{mathlib4}\cite{mathlib2020}).
+Verifying that all declarations compile with no omitted proofs (\code{sorry}) and depend exclusively on the standard axioms \{\code{propext}, \code{Classical.choice}, \code{Quot.sound}\} guarantees that every theorem follows deductively from standard mathematics with no custom assumptions.
+Because an implication with contradictory hypotheses is vacuously true, a companion suite of 30 closed zero-hypothesis witness theorems instantiates the formal statements on concrete molecules, periodic lattices, and SPME grids.
+Formal proofs nevertheless end at the model boundary: Lean checks mathematical specifications, IEEE-754 arithmetic models (\code{FloatLib}\cite{george2026floatlib}), and exact-$\Q$ evaluators, whereas compiler toolchains, \code{cuFFT}, and GPU silicon remain unverified.
+
+\atoms\ therefore separates verification guarantees into three explicit layers (Figure~\ref{fig:arch}):
+\begin{enumerate}
+  \item \textbf{Layer 1 (Exact-$\R$):} Analytical $F = -\nabla U$ (LJ, AMBER, direct Ewald, and cardinal B-spline SPME), physical symmetries, Velocity-Verlet symplecticity, and 30 non-vacuity witnesses.
+  \item \textbf{Layer 2 (Floating-Point, Ewald, and PTX):} \code{FloatLib}~v4.1.0 open-boundary LJ and build-time Verlet neighbor-list rounding bounds, analytic Ewald truncation tails, outward-rounded $\Q$ evaluators, and syntactic NVRTC PTX inspection across all eight core GPU modules.
+  \item \textbf{Layer 3 (Empirical Validation):} GPU differential checks against the Lean reference oracle (\code{atoms-oracle}), NIST SRSW,\cite{siderius2017srsw} and OpenMM~8.6.1, adversarial geometry fuzzing, multi-seed statistical MD (including GPU SPME water), 200~ps NVE energy-conservation comparisons, and a 34-perturbation sensitivity suite.
+\end{enumerate}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/fig0_architecture.pdf}
+  \caption{Three-layer verification architecture of \atoms\ and explicit formal verification boundary separating machine-checked Lean~4 / \code{FloatLib} guarantees (Layers~1--2) from the unverified execution Trusted Computing Base and empirical validation suite (Layer~3).}\label{fig:arch}
+\end{figure*}
+
+\section{Exact-\texorpdfstring{$\R$}{R} Force Fields and Symplecticity}\label{sec:exact}
+
+All Lean modules compile on Lean~4~v4.36.0 with \code{mathlib4} (commit~\code{fc4f59e5}); an automated axiom verifier enforces a strict allowlist across all 168 top-level declarations, rejecting omitted proofs and compiler-trust axioms.
+Exact Lean declaration names for every property summarized below are cataloged in Supporting Information Table~S1.
+All force fields use native AMBER/GROMACS units (nm, kJ/mol, Da, ps, $e$, with Coulomb constant $k_e = 138.935457644381984~\mathrm{kJ\,nm\,mol^{-1}\,e^{-2}}$).
+
+\subsection{Force Fields, Equations, and Symmetries}
+
+\paragraph{Lennard-Jones and Periodic Cell Lists.}
+On an orthorhombic periodic box $L = (L_x, L_y, L_z)$, the minimum-image displacement $\Delta(r_i, r_j)$ is proved antisymmetric ($\Delta(r_j, r_i) = -\Delta(r_i, r_j)$) and component-bounded ($|\Delta_k| \le L_k / 2$).
+The open-boundary Lennard-Jones pair potential is
+\begin{equation}\label{eq:lj}
+  U_{\mathrm{LJ}}(r) = \sum_{i < j} 4\varepsilon_{ij}\left[\left(\frac{\sigma_{ij}}{r_{ij}}\right)^{12} - \left(\frac{\sigma_{ij}}{r_{ij}}\right)^{6}\right],
+\end{equation}
+for which we prove analytical gradient consistency ($F_i = -\nabla_{r_i} U_{\mathrm{LJ}}$), Newton's third law ($\sum_i F_i = 0$), and $\mathrm{SE}(3)$ invariance.
+Under periodic boundary conditions (PBC) with cell width $L_{\mathrm{cell}} \ge r_c$ and at least three cells per axis ($n_{\mathrm{cell}} \ge 3$), 27-neighbor cell traversal is proved equivalent to the exact $O(N^2)$ pair sum.
+
+\paragraph{AMBER Biomolecular Force Field.}
+We formalize the standard open-boundary AMBER potential,\cite{cornell1995amber,maier2015ff14sb}
+\begin{equation}\label{eq:amber}
+\begin{split}
+  U_{\mathrm{AMBER}} &= \sum_{\mathrm{bonds}} \frac{1}{2} k_b (r - r_0)^2
+    + \sum_{\mathrm{angles}} \frac{1}{2} k_\theta (\theta - \theta_0)^2 \\
+  &\quad + \sum_{\mathrm{dih}} k_\phi [1 + \cos(n\phi - \gamma)] \\
+  &\quad + \sum_{i < j} w_{ij}\left[U_{\mathrm{LJ}}^{ij} + \frac{k_e q_i q_j}{r_{ij}}\right],
+\end{split}
+\end{equation}
+where $w_{ij}$ encodes topological exclusions and 1--4 nonbonded scaling ($1/2$ for LJ and $1/1.2$ for Coulomb).
+Each bonded and nonbonded term is proved to satisfy $F = -\nabla U$, and the composite potential is proved $\mathrm{SE}(3)$-invariant in energy, $\mathrm{SO}(3)$-equivariant in force, and momentum-conserving ($\sum_i F_i = 0$).
+Exact-$\R$ torsion proofs assume non-collinear bond planes ($m, n \ne 0$); both the executable double-precision oracle and the GPU kernel apply an identical collinearity threshold ($> 10^{-280}$) to guard singular planes.
+
+\paragraph{Periodic Ewald Electrostatics.}
+For periodic point charges $\{q_i\}$ in volume $V = L_x L_y L_z$ with splitting parameter $\alpha > 0$, real-space cutoff $r_c < \min_k L_k / 2$, and reciprocal lattice vectors $k \in \Z^3 \setminus \{0\}$, the Ewald energy is
+\begin{equation}\label{eq:ewald}
+\begin{split}
+  U_{\mathrm{Ewald}} &= k_e \sum_{i < j,\, r_{ij} \le r_c} q_i q_j \frac{\erfc(\alpha r_{ij})}{r_{ij}}
+    - k_e \frac{\alpha}{\sqrt{\pi}} \sum_i q_i^2 \\
+  &\quad + \frac{2\pi k_e}{V} \sum_{k \ne 0} \frac{e^{-|k|^2 / (4\alpha^2)}}{|k|^2} |S(k)|^2 \\
+  &\quad + U_{\mathrm{excl}} + U_{\mathrm{bg}} + U_{\mathrm{dip}},
+\end{split}
+\end{equation}
+where $S(k) = \sum_j q_j e^{i k \cdot r_j}$.
+Built directly from \code{mathlib4} error-function calculus, 21 Lean declarations establish $F = -\nabla U$ across all energy terms (including the $r \to 0$ limit of periodic exclusions), total force cancellation ($\sum_i F_i = 0$), translation invariance, and vanishing background energy for charge-neutral systems.
+The reference oracle \code{atoms-oracle} evaluates $\erfc$ via Cody's rational approximation\cite{cody1969erfc} ($< 10^{-15}$ relative error on $[0, 26.5]$).
+
+\paragraph{Smooth Particle Mesh Ewald (SPME).}
+For $O(N \log N)$ periodic electrostatics on a $K_x \times K_y \times K_z$ mesh with B-spline order $p \ge 3$,\cite{essmann1995spme} we define cardinal B-splines $M_n(u)$ recursively from $M_2(u) = \max(0, 1 - |u-1|)$ and prove compact support, non-negativity, continuity, partition of unity ($\sum_{k \in \Z} M_n(u - k) = 1$), and the exact derivative identity $M_n'(u) = M_{n-1}(u) - M_{n-1}(u-1)$ everywhere on $\R$.
+Spreading atomic charges onto the periodic mesh $Q(n) = \sum_i q_i W_i(n)$ yields the reciprocal energy
+\begin{equation}\label{eq:spme}
+  U_{\mathrm{recip}}^{\mathrm{SPME}} = \frac{2\pi k_e}{V} \sum_{m \ne 0} \frac{e^{-|k_m|^2 / (4\alpha^2)}}{|k_m|^2 |b(m)|^2} |\widehat{Q}(m)|^2,
+\end{equation}
+where $b(m)$ is the 3D B-spline discrete Fourier modulus and $\widehat{Q}$ is the 3D discrete Fourier transform of $Q$.
+Across 22 declarations, we prove total charge conservation ($\sum_n Q(n) = \sum_i q_i$), non-negativity ($U_{\mathrm{recip}}^{\mathrm{SPME}} \ge 0$), 3D DFT Parseval equivalence to the real-space grid convolution $\frac{1}{2}\sum_n Q(n)(\theta \star Q)(n)$, exact grid-spacing translation invariance, zero force under a constant grid potential, and exact gradient consistency for both reciprocal gather forces and total SPME forces (including real-space, exclusion, and dipole contributions).
+A matching double-precision SPME evaluator is provided in \code{atoms-oracle}.
+
+\paragraph{Velocity-Verlet Integration.}
+The kick-drift-kick integrator\cite{swope1982verlet,hairer2006gni}
+\begin{equation}\label{eq:verlet}
+\begin{split}
+  v^{n+1/2} &= v^n + \frac{\Delta t}{2m} F(q^n), \\
+  q^{n+1}   &= q^n + \Delta t\, v^{n+1/2}, \\
+  v^{n+1}   &= v^{n+1/2} + \frac{\Delta t}{2m} F(q^{n+1})
+\end{split}
+\end{equation}
+is proved time-reversible, linear-momentum-conserving, and exact-$\R$ symplectic ($J^T \Omega J = \Omega$ with $\det J = 1$; \code{verlet\_symplectic}).
+
+\subsection{Non-Vacuity Witnesses}
+
+Thirty closed zero-hypothesis witness theorems (\code{W-01}--\code{W-30}, Table~S1) instantiate the main theorems on concrete inputs to rule out vacuous hypotheses: Verlet build completeness (\code{W-01}, \code{W-04}--\code{W-06}), positivity of \code{certifiedDeltaRound} (\code{W-02}--\code{W-03}), binary32/binary64 LJ single-pair and two-neighbor bounds with Sterbenz cancellation and PTX/SASS fused multiply-add (\code{W-07}--\code{W-14}), rational bound domination (\code{W-15}--\code{W-19}), two-charge Ewald parameter selection (\code{W-20}--\code{W-21}), 4-atom torsion and 3-atom Ewald $F = -\nabla U$ (\code{W-22}--\code{W-23}), 3D harmonic oscillator symplecticity (\code{W-24}), end-to-end finite outward-rounded LJ certificates (\code{W-25}--\code{W-26}), PBC-wrapping top-2 neighbor reuse (\code{W-27}), order-4/5 B-spline partition and derivative identities (\code{W-28}), and concrete $4^3$-mesh SPME reciprocal ($N=2$) and total ($N=3$ with exclusion and 1--4 pair) gradient consistency (\code{W-29}--\code{W-30}).
+
+\section{IEEE-754 Error Bounds, Neighbor Lists, and Ewald Certificates}\label{sec:bounds}
+
+\subsection{FloatLib Lennard-Jones Rounding Bounds}
+
+Using \code{FloatLib}~v4.1.0 (\code{Standard\-Model}, \code{Mixed\-Error})\cite{george2026floatlib} without unchecked native-FPU or unsafe imports, we bound open-boundary single-pair and $m$-neighbor LJ forces in IEEE-754 \code{binary32} ($u=2^{-24}$, $\eta=2^{-150}$) and \code{binary64} ($u=2^{-53}$, $\eta=2^{-1075}$).
+Schedule-polymorphic evaluation predicates cover unfused arithmetic, fused multiply-add (FMA) contraction, emitted Warp PTX dot-product and accumulation schedules, and SASS FMA contraction.
+Direct coordinate differences $d = r_j - r_i$ carry relative input error $r_d \in \{0, u\}$ with zero additive term ($a_d = 0$); periodic wrapping introduces an additional $O(u L)$ additive displacement error ($a_d > 0$) that is not folded into the $a_d = 0$ open-boundary specialization.
+
+\subsection{Certified Verlet Neighbor-List Margin}
+
+Cell-linked Verlet neighbor lists require cell width $L_{\mathrm{cell}} \ge r_{\mathrm{list}} + \delta_{\mathrm{round}}$ (with $r_{\mathrm{list}} = r_c + r_{\mathrm{skin}}$) and $n_{\mathrm{cell}} \ge 3$ cells per axis, where $\delta_{\mathrm{round}}$ accounts for floating-point rounding in periodic folding, cell indexing, minimum-image subtraction, and squared-distance screening.
+Given box dimensions $L$, cell counts $n_{\mathrm{cell}} \ge 3$, coordinate bound $X_{\max}$, and unit roundoff $u$, our formalization proves
+\begin{equation}\label{eq:nl}
+\begin{split}
+  &\max_i \|r_i\|_\infty \le X_{\max} \land \text{finite ops} \land n_{\mathrm{cell}} \ge 3 \\
+  &\quad \land L_{\mathrm{cell}} \ge r_{\mathrm{list}} + \delta_{\mathrm{round}} \\
+  &\quad \land \delta_{\mathrm{round}} \ge \mathrm{certifiedDeltaRound}(L, n_{\mathrm{cell}}, \\
+  &\qquad\qquad\qquad\qquad\qquad\qquad r_{\mathrm{list}}, X_{\max}, u) \\
+  &\implies \mathrm{CellPerturbBound} \land \mathrm{CutoffScreenBound},
+\end{split}
+\end{equation}
+yielding build-time IEEE-754 pair-search completeness in both \code{binary32} (reciprocal box multiplication) and \code{binary64} (IEEE division).
+Multi-step list reuse completeness (via both maximum-displacement and top-2 displacement criteria) is proved over exact $\R$ using the unconditional periodic triangle inequality; floating-point rounding inside the GPU displacement-monitoring kernel is verified through PTX inspection and boundary tests rather than \code{FloatLib}.
+
+On the host, \code{certifiedDeltaRound} is evaluated in exact rational arithmetic and rounded strictly upward by one unit in the last place.
+On the GPU, a coordinate-extent kernel monitors $\max_i \|r_i\|_\infty$; fail-closed adaptive margin enforcement automatically expands $\delta_{\mathrm{round}}$ within $r_{\mathrm{skin}}$ as particles diffuse across periodic boundaries and aborts with an explicit error if $\delta_{\mathrm{round}} > r_{\mathrm{skin}}$ or any coordinate becomes non-finite.
+
+\subsection{Ewald Truncation Tails and Certified \texorpdfstring{$\Q$}{Q} Evaluators}
+
+Our Ewald truncation formalization proves Gaussian ($\erfc(x) \le e^{-x^2}$ for $x \ge 0$) and Mills ($\erfc(x) \le e^{-x^2}/(\sqrt{\pi}x)$ for $x > 0$) inequalities and bounds omitted $\Z^3$ real-space and Fourier-space energy and force tails.
+The certified parameter selector bounds total omitted \emph{energy} truncation error:
+\begin{equation}\label{eq:ewald_cert}
+  \left|U_{\mathrm{real}}^{\Z^3,\mathrm{tail}}\right| + \left|U_{\mathrm{recip}}^{\mathrm{tail}}\right|
+  \le B_{\mathrm{real}} + B_{\mathrm{recip}} \le \mathrm{tol}.
+\end{equation}
+To eliminate downward rounding when evaluating these bounds numerically, our certified evaluators replace floating-point arithmetic with exact-$\Q$ and \code{FloatLib} interval enclosures (covering $\pi$, $\sqrt{\cdot}$, $\exp$, $\log$, and $100!/b^{100}$ tails for $b > 1200$).
+The executable \code{atoms-oracle} decodes \code{binary64} inputs exactly into $\Q$ and rounds upper bounds strictly upward, failing closed on overflow; the Python runtime independently cross-checks exact rational strings and 80-digit outward-rounded decimal enclosures.
+
+\section{CUDA PTX Inspection and GPU Kernels}\label{sec:ptx}
+
+An automated ahead-of-time verifier inspects NVRTC-emitted \code{sm\_86} PTX across all eight Lennard-Jones, neighbor-list, periodic-wrapping, and SPME kernel modules (Table~\ref{tab:ptx}).
+All eight compiled modules enforce strict IEEE-754 compilation (disabling fast-math while permitting FMA contraction), 64-bit addressing, zero approximate (\code{.approx}), flush-to-zero (\code{.ftz}), fast-division (\code{div.full}), reciprocal-square-root (\code{rsqrt}), or forward reciprocal (\code{rcp}) instructions, exact round-to-nearest-even arithmetic (\code{div.rn}, \code{fma.rn}, \code{sqrt.rn}), consistent rounding/floor lowering (\code{add.rz}+\code{cvt.rzi}, \code{cvt.rmi}), and sequential force accumulation prior to global memory stores.
+
+\begin{table*}[t]
+\centering
+\caption{Syntactic NVRTC \code{sm\_86} PTX instruction audit across all eight compiled GPU kernel modules (NVIDIA Warp~1.19.0, CUDA~13.4; F/B denotes forward/backward kernels). All eight modules satisfy the strict IEEE-754 rounding constraints (zero \code{.approx}, \code{.ftz}, \code{div.full}, \code{rsqrt}, and forward \code{rcp}). The single-precision neighbor-list module emits zero \code{div.rn} because minimum-image wrapping multiplies by $L^{-1}$, whereas periodic wrapping retains \code{div.rn} for coordinate folding and cell indexing. \code{CUB} radix sort, \code{cuFFT} (\code{libcufft.so.11}), bonded water kernels (\code{acos}), and direct AMBER/Ewald modules lie outside this PTX inspection.}\label{tab:ptx}
+\footnotesize
+\setlength{\tabcolsep}{5.0pt}
+\begin{tabular}{@{}lcrrrrrr@{}}
+\toprule
+Kernel Module (\code{sm\_86}) & Precision & PTX Lines & \code{.approx}/\code{.ftz} & \code{div.full}/\code{rsqrt} & \code{rcp} (F/B) & \code{div.rn} & \code{fma.rn} \\
+\midrule
+Lennard-Jones & binary32 & 27,466 & 0 / 0 & 0 / 0 & 0 / 0 & 480 & 1,594 \\
+Lennard-Jones & binary64 & 27,993 & 0 / 0 & 0 / 0 & 0 / 0 & 1,020 & 1,594 \\
+Neighbor list & binary32 & 15,909 & 0 / 0 & 0 / 0 & 0 / 1 & 0 & 411 \\
+Neighbor list & binary64 & 16,542 & 0 / 0 & 0 / 0 & 0 / 1 & 363 & 411 \\
+Periodic wrapping & binary32 & 2,302 & 0 / 0 & 0 / 0 & 0 / 0 & 30 & 3 \\
+Periodic wrapping & binary64 & 2,391 & 0 / 0 & 0 / 0 & 0 / 0 & 39 & 3 \\
+SPME & binary32 & 90,494 & 0 / 0 & 0 / 0 & 0 / 0 & 193 & 9,522 \\
+SPME & binary64 & 87,042 & 0 / 0 & 0 / 0 & 0 / 0 & 419 & 10,028 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+This inspection checks emitted PTX mnemonics and control structure rather than formally verifying Warp AST lowering, \code{cuFFT}, \code{CUB}, or \code{ptxas} SASS lowering; AMBER, direct Ewald, and SPME kernels do not carry \code{FloatLib} PTX proofs.
+Short-range LJ kernels use transposed structure-of-arrays neighbor tables, top-2 and maximum-displacement rebuild guards, deterministic buffer resizing, CUDA graphs, reverse-mode automatic differentiation (with a regularized tiny-$r$ adjoint), and deterministic double-precision CSR force reductions (zero run-to-run variation over 20 repeats).
+
+For $O(N \log N)$ GPU SPME, the single- and double-precision SPME modules couple zero-copy device 3D real-to-complex/complex-to-real \code{cuFFT} transforms (\code{libcufft.so.11}) with six GPU optimizations: (i) a bit-indexed IEEE-754 single-precision cubic Hermite lookup table for the real-space Coulomb kernel $H(r^2) = [\erfc(\alpha r)/r + (2\alpha/\sqrt{\pi}) e^{-\alpha^2 r^2}]/r^2$ ($704$ bins from $2^{-10}~\mathrm{nm}^2$, falling back to exact \code{sqrt.rn}/\code{div.rn} at close range), eliminating per-pair square roots and divisions across all nine water--water electrostatic pairs; (ii) vectorized \code{float4} read-only cache loads (\code{\_\_ldg}) and 32-thread warp-per-molecule shuffle reductions without global atomics; (iii) register-only molecule-combined order-5 B-spline charge spreading (with an exact fallback when hydrogen and oxygen base grid indices differ by more than one cell) and unrolled force gathering; (iv) dual non-default CUDA streams overlapping real-space and reciprocal-space work inside CUDA graphs; (v) a shared-memory tiled warp-parallel Verlet list builder certified via \code{certifiedDeltaRound}; and (vi) adaptive speculative multi-step CUDA graphs ($K \in \{20, 12, 6, 3\}$) with per-step displacement and coordinate-budget checks plus exact GPU state rollback upon rebuild.
+
+\paragraph{Software engineering and verification workflow.}
+The Lean~4 proofs, Warp GPU kernels, PTX inspection tooling, and benchmark suites were developed under the author's direction with assistance from large language models (Anthropic Claude Opus~4.5 / Sonnet~4.5 and Google Gemini~2.5~Pro) for proof-tactic drafting, GPU kernel refactoring, and test authoring.
+Every theorem is independently machine-checked by the Lean~4 kernel with zero \code{sorry} under standard axioms only, and all PTX audits, differential checks, and GPU benchmarks were executed and verified directly by the author.
+
+\section{Trusted Computing Base and Boundaries}\label{sec:tcb}
+
+Machine-checked guarantees end at the Lean~4 kernel, \code{atoms-oracle}, and syntactic PTX inspection.
+\emph{Warp AST lowering, \code{cuFFT} (\code{libcufft.so.11}), \code{CUB}, NVRTC, \code{ptxas} SASS lowering, CUDA drivers, and GPU hardware remain outside the formally verified boundary (part of the unverified execution Trusted Computing Base, and are never claimed bug-free).}
+To eliminate ambiguity between formally verified mathematical models and specialized GPU execution paths, Table~\ref{tab:coverage} maps each benchmarked workload to the verification layers active on that path, and Table~\ref{tab:tcb} summarizes all formal assumptions alongside their runtime guards and empirical checks.
+In particular, \code{verlet\_symplectic} holds in exact $\R$: \emph{symplecticity does not bound arbitrary-$\Delta t$ energy}, and floating-point rounding breaks exact symplecticity.
+\emph{Multi-step chaotic trajectories ($10^5+$ steps) and ensemble observables are uncertified} and are validated empirically in Section~\ref{sec:bench}.
+
+\begin{table*}[t]
+\centering
+\caption{Verification coverage across benchmarked GPU execution paths (\emph{Proved}: machine-checked in Lean~4 on this path; \emph{Restricted}: proved on a companion model, see scope note; \emph{Audited}: syntactic NVRTC \code{sm\_86} PTX check; \emph{Empirical}: validated via Layer~3 differential and statistical suites; ---: not applicable).}\label{tab:coverage}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\textwidth}{@{}lcccccL@{}}
+\toprule
+Execution Path & Exact-$\R$ & \code{FloatLib} & Truncation & Build NL & PTX & Scope Note \\
+\midrule
+Open-boundary LJ & Proved & Proved & --- & --- & Audited & Direct $d = r_j - r_i$ ($a_d=0$); certified LJ bound \\
+Periodic Argon LJ (Verlet list) & Proved & Restricted & --- & Proved & Audited & PBC adds unmodeled $O(uL)$ term to LJ FP bound \\
+Batched L-Ala2 (AMBER) & Proved & Empirical & --- & --- & Empirical & Exact-$\R$ $F=-\nabla U$ and $\mathrm{SE}(3)$; empirical FP \\
+Direct Ewald (certified) & Proved & Empirical & Proved & --- & Empirical & Exact-$\Q$ energy tail $\le \mathrm{tol}$; empirical FP \\
+Direct Ewald (heuristic) & Proved & Empirical & Empirical & --- & Empirical & Kolafa--Perram parameter tuning \\
+GPU SPME (water fast path) & Proved & Empirical & Empirical & Proved & Audited & Exact-$\R$ B-spline/Parseval; \code{binary32} $H(r^2)$ \& \code{cuFFT} empirical \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Explicit formal verification assumptions, unverified execution Trusted Computing Base (TCB) components, and runtime mitigations.}\label{tab:tcb}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}lLL@{}}
+\toprule
+Scope & Formal Boundary or Assumption & Runtime Guard or Empirical Validation \\
+\midrule
+Verlet NL build bound $X_{\max}$ & \code{certifiedDeltaRound} assumes $\max_i \|r_i\|_\infty \le X_{\max}$ & Adaptive GPU extent tracking; fail-closed error on budget overflow \\
+Verlet NL reuse \& rounding & Multi-step reuse proved over exact $\R$; wrapping FMA and \code{add.rz+cvt.rzi} lowering unmodeled in \code{FloatLib} & Syntactic PTX inspection (\code{sqrt.rn}, \code{cvt.rzi}) and boundary tests \\
+LJ FP bound ($a_d = 0$) & Assumes direct difference $d = r_j - r_i$ (open boundary) & PBC pairs add $O(u L)$; open-boundary verified vs.\ 80-digit decimal \\
+Unshifted LJ cutoff & Predicate excludes $O(u r_c)$ boundary flip zone & Do not assume \code{binary32} predicate parity at $r \approx r_c$ \\
+Certified LJ/Ewald $\Q$ bounds & Outward-rounded rational evaluators certify LJ forces and Ewald energy & Fail-closed exception on \code{binary64} overflow \\
+SPME mesh \& \code{binary32} $H(r^2)$ & Exact-$\R$ B-spline, Parseval, and $F = -\nabla U$ proved for fixed mesh; mesh truncation and Hermite table error unmodeled in \code{FloatLib} & Cross-checked vs.\ \code{atoms-oracle}, OpenMM PME, fast-path quantiles, $K=5$ RDF/$D$, and 200~ps NVE \\
+\code{atoms-oracle} runtime & Lean-to-C compiler, runtime, and Cody $\erfc$ ($<10^{-15}$) in TCB & Cross-checked against NIST SRSW and OpenMM~8.6.1 \\
+Symplecticity vs.\ $\Delta t$ & Exact-$\R$ $\det J = 1$; unbounded for arbitrary $\Delta t$ & Select stable $\Delta t$; use \code{binary64} for tight NVE \\
+Dihedral collinearity & Exact-$\R$ assumes non-collinear planes ($m, n \ne 0$); executable oracle guards $> 10^{-280}$ & Identical guard applied in Lean oracle and GPU kernel \\
+Unverified execution TCB & Warp AST, \code{cuFFT}, \code{CUB} sort, bonded water kernels, NVRTC, \code{ptxas}, CUDA driver, GPU hardware & Syntactic PTX inspection (all eight modules) and empirical suite \\
+Chaotic trajectories & $10^5+$-step trajectories and ensemble observables are uncertified & 200~ps Argon \& SPME NVE, $K=5$ SPC/E water, 48~ns L-Ala2 \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+
+\section{Validation and Benchmarks}\label{sec:bench}
+
+All GPU measurements were performed on a single idle NVIDIA GeForce RTX~3090 GPU (compute capability 8.6, CUDA driver 580.178.04) using Python~3.13.13, NVIDIA Warp~1.19.0, and OpenMM~8.6.1; complete benchmark datasets and configuration metadata are archived in the companion repository.
+
+\subsection{Single-Point Parity, NIST SRSW, and Fuzzing}
+
+Across four NIST SRSW Argon configurations ($N \in \{800, 200, 400, 30\}$, reduced units),\cite{siderius2017srsw} double-precision \atoms\ reproduces all published five-significant-figure NIST reference energies and agrees with \code{atoms-oracle} to within $1.18 \times 10^{-11}$ absolute ($2.60 \times 10^{-15}$ relative) in energy and $|\Delta F| \le 1.56 \times 10^{-13}$ in force.
+On four NIST SPC/E water configurations\cite{berendsen1987spce} ($N_{\mathrm{mol}} \in \{100, 200, 300, 750\}$, $N = 3 N_{\mathrm{mol}}$), every six-significant-figure dispersion and electrostatic energy component matches NIST, and double-precision OpenMM agrees to $\mathrm{rel}_E \le 1.75 \times 10^{-13}$ and $\mathrm{rel}_F \le 2.36 \times 10^{-15}$ ($\|\Delta F\|_2 / F_{\mathrm{rms}}$).
+For SPME (order-5 B-splines, Ewald error tolerance $5 \times 10^{-4}$), \code{atoms-oracle} matches OpenMM \code{Reference} PME to $\mathrm{rel}_E = 0.00$ and $\mathrm{rel}_F \le 1.42 \times 10^{-14}$, while double-precision Warp GPU SPME agrees with both \code{atoms-oracle} (99th-percentile force error $2.29 \times 10^{-15}$, energy $1.69 \times 10^{-14}$) and OpenMM \code{Reference} PME (99th-percentile force $1.82 \times 10^{-15}$, energy $2.17 \times 10^{-14}$).
+Vacuum L-Ala2 (\code{ff14SB},\cite{maier2015ff14sb} 22 atoms) and explicit water (2,685 atoms) agree with OpenMM and \code{atoms-oracle} within $9.82 \times 10^{-14}$ in double precision and $3.65 \times 10^{-6}$ in single precision; reverse-mode automatic differentiation matches analytical forces to $1.99 \times 10^{-13}$ (LJ double precision) and $1.41 \times 10^{-11}$ (L-Ala2 double precision).
+
+Against 80-digit decimal reference arithmetic under exact open-boundary hypotheses ($a_d = 0$), 100\% of certified LJ floating-point bounds hold (maximum observed-to-bound ratio 0.1852 in \code{binary32} and 0.1955 in \code{binary64} for single pairs; $2.562 \times 10^{-3}$ and $2.594 \times 10^{-3}$ for a 27-atom $m=26$ cluster).
+Certified direct Ewald bounds empirical energy truncation in kJ/mol ($N=300$: $6.27 \times 10^{-7} \le 2.39 \times 10^{-4}$; $N=2{,}250$: $1.88 \times 10^{-8} \le 4.73 \times 10^{-5}$), exhibiting $\approx 380$--$2{,}500\times$ conservatism because worst-case $L_1$ charge bounds neglect dipolar cancellation.
+Differential fuzzing across eight pathological geometry families (2,200 OpenCL differential test cases) revealed no implementation discrepancies and classified 1,063 expected floating-point edge regimes (cutoff boundary flips $\le 2 \times 10^{-4}$ in \code{binary32} and $10^{-11}$ in \code{binary64}, near-collinear angles and dihedrals, and OpenMM OpenCL $2^{31}$ integer-accumulation saturation).
+
+\subsection{Symplectic Scaling, Liquid NVE, and Floating-Point Quantiles}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig1_dt2_nve.pdf}
+  \caption{(a) Double-precision Velocity-Verlet total energy fluctuation $\sigma(E_{\mathrm{tot}})$ versus timestep $\Delta t$. (b) Liquid Argon (93.4~K) NVE relative energy trace over 200~ps (864 atoms, 100,000 steps, CUDA graph).}\label{fig:nve}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig2_fp_error_quantiles.pdf}
+  \caption{(a) Relative force error quantiles ($\|\Delta F_i\|_2 / F_{\mathrm{rms}}$ across 100 perturbed snapshots for Argon LJ, Ala2 AMBER, SPC/E Ewald, exact SPC/E SPME, and the GPU SPME water fast path with Hermite $H(r^2)$) together with open-boundary 80-digit decimal certified LJ bound ratios ($N=64$, $a_d=0$). (b) Corresponding relative potential energy error quantiles.}\label{fig:fp}
+\end{figure*}
+
+Figure~\ref{fig:nve}a confirms $O(\Delta t^2)$ total-energy fluctuation scaling on L-Ala2 (log--log slope 1.960, $R^2=0.99992$) and 50~K Argon (slope 1.947, $R^2=0.99839$).
+For long-time NVE conservation, 864 Argon atoms are melted at 220~K and equilibrated in double precision to the liquid phase at 93.4~K ($T^* = 0.78$, above the $\approx 83$~K triple point; potential-shifted LJ, $r_c = 2.5\sigma$, $\Delta t = 2$~fs) prior to 200~ps (100,000 steps) of free NVE integration (Figure~\ref{fig:nve}b).
+Double precision maintains $\max |\Delta E / E_0| = 1.34 \times 10^{-5}$ (final $9.29 \times 10^{-6}$, ordinary least-squares drift $-7.13 \times 10^{-5}~\mathrm{k_B T/ns/dof}$ or $-4.21 \times 10^{-5}~\mathrm{ns}^{-1}$, 1,857 neighbor-list rebuilds), while single precision maintains $\max |\Delta E / E_0| = 2.15 \times 10^{-5}$ (final $1.70 \times 10^{-5}$, OLS drift $+1.74 \times 10^{-4}~\mathrm{k_B T/ns/dof}$ or $+1.03 \times 10^{-4}~\mathrm{ns}^{-1}$, 1,865 rebuilds).
+On 750 equilibrated flexible SPC/E water molecules ($2{,}250$ atoms, $27^3$ order-5 mesh, $\Delta t = 1$~fs, single-precision CUDA graph), 200~ps (200,000 steps) of free GPU SPME NVE integration (Figure~\ref{fig:certnve}b) matches OpenMM~8.6.1 CUDA PME from identical initial states: \atoms\ SPME yields an OLS drift of $+8.66 \times 10^{-4}~\mathrm{k_B T/ns/dof}$ ($R^2 = 0.015$, $\max |\Delta E / E_0| = 1.01 \times 10^{-3}$, final $1.29 \times 10^{-4}$, $T = 297.4 \pm 4.5$~K, 4,071 adaptive rebuilds, no O--H overflows), compared with $+1.96 \times 10^{-3}~\mathrm{k_B T/ns/dof}$ ($R^2 = 0.082$, max $9.40 \times 10^{-4}$) for OpenMM CUDA single precision and $+1.55 \times 10^{-3}~\mathrm{k_B T/ns/dof}$ ($R^2 = 0.058$, max $5.74 \times 10^{-4}$) for OpenMM CUDA mixed precision.
+All three 200~ps flexible-water traces display negligible secular drift ($R^2 < 0.09$), with instantaneous fluctuations governed by unconstrained O--H bond stretching at 1~fs rather than the smaller $\sim 5 \times 10^{-5}~\mathrm{k_B T/ns/dof}$ drift typical of SHAKE/SETTLE-constrained single-precision PME.\cite{salomonferrer2013amber}
+
+Across 100 perturbed snapshots per regime (Figure~\ref{fig:fp}), double-precision 99th-percentile relative force error ($\|\Delta F_i\|_2 / F_{\mathrm{rms}}$) is $2.74 \times 10^{-15}$ (Argon), $1.09 \times 10^{-15}$ (L-Ala2), $3.34 \times 10^{-15}$ (SPC/E Ewald), and $2.29 \times 10^{-15}$ (exact SPC/E SPME).
+Evaluating single-precision kernels on matched \code{binary32}-cast coordinates against \code{atoms-oracle} yields 99th-percentile force errors of $1.97 \times 10^{-6}$, $2.46 \times 10^{-6}$, $1.41 \times 10^{-6}$, and $1.42 \times 10^{-6}$; the isolated $1.85 \times 10^{-4}$ maximum outlier in exact SPME (1 of 30,000 atom evaluations) stems from a single pair located within $|r - r_c| = 1.86 \times 10^{-9}$~nm of the $0.9$~nm cutoff, producing a single-precision cutoff inclusion flip.
+Direct validation of the benchmarked GPU SPME water fast path ($N_{\mathrm{mol}}=750$ liquid water, bit-indexed \code{binary32} Hermite $H(r^2)$ table with bonded and LJ forces, 100 frames) confirms double-precision parity with OpenMM \code{Reference} PME (99th percentile $5.45 \times 10^{-15}$, max $9.29 \times 10^{-15}$) and single-precision accuracy (median $1.16 \times 10^{-6}$, 99th percentile $3.81 \times 10^{-6}$, max $2.49 \times 10^{-4}$) matching OpenMM CUDA single and mixed precision on identical inputs (median $1.13 \times 10^{-6}$, 99th percentile $3.86 \times 10^{-6}$, max $2.49 \times 10^{-4}$).
+Across 100 open-boundary Argon clusters ($N=64$, $a_d=0$) compared against 80-digit decimal arithmetic, 100\% of forces lie within the certified LJ error bound (maximum observed-to-bound ratio 0.00292 in \code{binary64} and 0.00245 in \code{binary32}).
+
+\subsection{Statistical MD Observables}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.95\textwidth]{figures/fig3_statistical_md.pdf}
+  \caption{Multi-seed ($K=5$) statistical MD validation against OpenMM~8.6.1 CUDA: (a) 750-molecule flexible SPC/E water GPU SPME oxygen--oxygen radial distribution function $g_{\mathrm{OO}}(r)$ (mean $\pm$ 95\% CI) with MSD inset versus OpenMM CUDA PME; (b) 48~ns L-Ala2 $(\phi, \psi)$ free-energy surface in \atoms; (c) binwise probability difference relative to OpenMM CUDA (100~nm replica grid).}\label{fig:stat}
+\end{figure*}
+
+\paragraph{Flexible SPC/E Water GPU SPME ($K=5$ seeds, Figure~\ref{fig:stat}a).}
+To validate the benchmarked single-precision GPU SPME fast path (Hermite $H(r^2)$ table) directly on liquid-state observables, five independent seeds of 750 flexible SPC/E molecules ($2{,}250$ atoms, $27^3$ order-5 mesh, $\Delta t = 1$~fs, $r_c = 0.9$~nm, tolerance $5 \times 10^{-4}$) undergo 20~ps NVT equilibration at 300~K, NVE settling matched on molecular center-of-mass translational temperature $T_{\mathrm{trans}}$ (avoiding the $\approx 6$--$8$~K downward midpoint kinetic-energy bias of OpenMM's leapfrog Verlet integrator on unconstrained O--H stretches at 1~fs), and 80~ps NVE production (400~ps aggregate per engine, 8,173 adaptive Verlet rebuilds and zero O--H overflows in \atoms) against OpenMM~8.6.1 CUDA PME (mixed precision, deterministic forces enabled).
+\atoms\ SPME and OpenMM CUDA PME show no statistically significant difference across structural or dynamical observables (Welch's $t$-test, $\alpha = 0.05$): first-peak position $r_1 = 0.2725$ vs.\ $0.2725$~nm ($\Delta = 0.0000$~nm), peak height $g_{\mathrm{OO}}(r_1) = 3.318 \pm 0.046$ vs.\ $3.362 \pm 0.040$ (95\% $t$-CI, Welch $p = 0.082$), and self-diffusion coefficient $D = (1.607 \pm 0.174) \times 10^{-5}$ vs.\ $(1.540 \pm 0.176) \times 10^{-5}~\mathrm{cm^2/s}$ (4.38\% mean difference, Welch $t = 0.758$, $p = 0.470$, mean MSD $R^2 = 0.99993$).
+A companion $K=5$ direct-Ewald ensemble ($N_{\mathrm{mol}}=256$, 80~ps NVE) exhibits equivalent agreement ($r_1 = 0.2725$~nm, $g_{\mathrm{OO}}(r_1)$ $p = 0.796$, $D$ difference 2.37\%, $p = 0.691$; Supporting Information, Table~S3).
+In both finite flexible-water boxes, $D$ lies below the infinite-box rigid SPC/E value ($\approx 2.5 \times 10^{-5}~\mathrm{cm^2/s}$) due to Yeh--Hummer periodic hydrodynamic finite-size suppression\cite{yeh2004diffusion} and flexible O--H dynamics.
+
+\paragraph{Alanine Dipeptide Ramachandran Ensemble ($K=5$ seeds, Figure~\ref{fig:stat}b--c).}
+Across five independent seeds of 64 L-Ala2 replicas (300~K, $\Delta t = 1$~fs, 150~ps/replica, 48~ns pooled per engine), with OpenMM replicas spaced on a 100~nm lattice (verified minimum inter-replica COM separation $92.41~\mathrm{nm} \gg r_c = 2.0~\mathrm{nm}$, zero inter-replica interactions), \atoms\ matches OpenMM CUDA single precision to a pooled Jensen--Shannon divergence of $3.22 \times 10^{-4}$~nats, pooled $L_1 = 0.0409$, and maximum basin population difference 0.0061 ($\mathrm{C7_{eq}}/\beta$: $0.7372 \pm 0.0022$ vs.\ $0.7433 \pm 0.0059$, Welch $p = 0.043$; $\alpha_R$: $0.2626 \pm 0.0022$ vs.\ $0.2565 \pm 0.0060$, $p = 0.043$; $\mathrm{C7_{ax}}$: $2.26 \times 10^{-4}$ vs.\ $2.16 \times 10^{-4}$, $p = 0.761$), demonstrating close conformational agreement between BAOAB\cite{leimkuhler2013baoab} and OpenMM's leapfrog middle-scheme Langevin integrator\cite{zhang2019lfmiddle} at 1~fs.
+
+\subsection{GPU Throughput, Certification Overhead, and Sensitivity Analysis}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig4_gpu_throughput.pdf}
+  \caption{Single-GPU throughput ($n=5$ independent trials, mean $\pm$ SD, idle NVIDIA RTX~3090) compared against OpenMM~8.6.1 CUDA (single and mixed precision) and OpenCL: (a) liquid 94.4~K Argon LJ (2~fs) and L-Ala2 (1~fs); (b) 1~fs periodic SPC/E water SPME and direct Ewald (heuristic and certified at $N_{\mathrm{mol}}=750$) versus OpenMM CUDA PME and Ewald.}\label{fig:gpu}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.94\textwidth]{figures/fig6_spme_nve_cert.pdf}
+  \caption{(a) Exact-matched Verlet neighbor-list certification overhead decomposition on liquid 94.4~K Argon ($n=5$ trials). (b) 200~ps flexible SPC/E liquid water SPME NVE relative energy traces ($N_{\mathrm{mol}}=750$, $27^3$ order-5 mesh, $\Delta t = 1$~fs, 300~K) comparing \atoms\ SPME (single precision) against matched OpenMM~8.6.1 CUDA PME single- and mixed-precision baselines.}\label{fig:certnve}
+\end{figure*}
+
+Figure~\ref{fig:gpu} compares \atoms\ (single-precision CUDA graphs) against native OpenMM~8.6.1 CUDA (single and mixed precision) and OpenCL (single precision) across $n=5$ trials per workload, using minimal stream synchronization inside OpenMM's timed window so potential energy queries and host--device transfers remain strictly outside timing.
+
+\paragraph{Liquid Lennard-Jones Argon (94.4~K, 2~fs).}
+Both engines start from identical equilibrated liquid states (1,000 production steps at 100k atoms; 500 steps at 1M atoms).
+At 100k atoms, \atoms\ Verlet reaches $7{,}683.0 \pm 31.7$~steps/s (1,327.6~ns/day)---$1.51\times$ relative to OpenMM CUDA single precision ($5{,}093.5 \pm 9.4$), $1.71\times$ relative to CUDA mixed precision ($4{,}496.0 \pm 13.7$), and $1.90\times$ relative to OpenCL ($4{,}040.9 \pm 12.5$).
+At 1M atoms, \atoms\ reaches $860.2 \pm 1.5$~steps/s (148.7~ns/day)---$2.45\times$ relative to CUDA single ($351.5 \pm 5.9$), $2.61\times$ relative to CUDA mixed ($329.0 \pm 0.8$), and $2.04\times$ relative to OpenCL ($421.5 \pm 1.6$).
+These speedups reflect both structure-of-arrays neighbor layout and workload specialization: \atoms\ executes a homogeneous single-species shifted LJ kernel, whereas OpenMM evaluates its general heterogeneous nonbonded force with an unshifted periodic cutoff and long-range dispersion correction.
+
+\paragraph{Alanine Dipeptide (1~fs, 5,000 steps).}
+At physically stable $\Delta t = 1$~fs ($|\Delta E/E_0| = 1.05 \times 10^{-3}$), batched $1{,}024\times$ L-Ala2 (22,528 atoms) reaches $17{,}159.9 \pm 271.9$~steps/s (1,482.6~ns/day)---$1.22\times$ relative to OpenMM CUDA single ($14{,}068.2 \pm 20.8$), $1.32\times$ relative to CUDA mixed ($12{,}982.6 \pm 13.3$), and $1.31\times$ relative to OpenCL ($13{,}053.8 \pm 34.4$), benefiting from native batched no-cutoff kernels compared with OpenMM's single-context 100~nm non-periodic cutoff grid.
+Single-molecule 22-atom L-Ala2 is kernel-launch-bound ($33{,}229 \pm 667$ vs.\ $71{,}757 \pm 65$~steps/s in OpenMM CUDA, $0.46\times$).
+
+\paragraph{Periodic SPC/E Water SPME and Direct Ewald (1~fs).}
+All periodic water runs start from identical pre-equilibrated 300~K liquid SPC/E boxes (200-step pure unrescaled NVE warmup followed by 2,000 measured steps for PME and SPME across $n=5$ trials), with bit-identical splitting parameter $\alpha = 2.9203~\mathrm{nm}^{-1}$ and FFT meshes ($27^3$, $45^3$, $56^3$) verified directly inside OpenMM's active CUDA context (Supporting Information, Table~S2).
+With GPU SPME (single-precision CUDA graphs, order-5 B-splines, tolerance $5 \times 10^{-4}$), \atoms\ eliminates the direct-Ewald bottleneck and outperforms OpenMM~8.6.1 CUDA PME\cite{essmann1995spme} across all three system sizes:
+at $N_{\mathrm{mol}}=750$ (2,250 atoms, $27^3$), $23{,}714.3 \pm 178.8$~steps/s (2,048.9~ns/day) vs.\ $19{,}741.9 \pm 32.3$ in OpenMM CUDA PME ($1.20\times$; $1.22\times$ vs.\ CUDA mixed, $1.62\times$ vs.\ OpenCL, $57.5\times$ vs.\ \atoms\ direct Ewald);
+at $N_{\mathrm{mol}}=4{,}000$ (12,000 atoms, $45^3$), $11{,}590.1 \pm 27.8$~steps/s (1,001.4~ns/day) vs.\ $7{,}373.8 \pm 14.5$ ($1.57\times$; $1.61\times$ vs.\ CUDA mixed, $2.18\times$ vs.\ OpenCL, $78.4\times$ vs.\ direct Ewald);
+and at $N_{\mathrm{mol}}=8{,}000$ (24,000 atoms, $56^3$), $7{,}155.7 \pm 39.6$~steps/s (618.3~ns/day) vs.\ $6{,}489.5 \pm 13.4$ ($1.10\times$; $1.13\times$ vs.\ CUDA mixed, $1.58\times$ vs.\ OpenCL, $104.4\times$ vs.\ direct Ewald).
+As with liquid Argon, part of this advantage reflects workload specialization: \atoms's fast SPME real-space kernel exploits homogeneous three-site water molecules (molecule-level neighbor lists, register-combined charge spreading, and atomic-free warp reductions), whereas OpenMM's CUDA PME supports arbitrary heterogeneous biomolecular topologies.
+For comparison, \atoms's $O(N^{3/2})$ direct Ewald reaches $412.7$, $147.8$, and $68.6$~steps/s ($0.09\times$--$0.27\times$ vs.\ OpenMM CUDA Ewald), and switching direct Ewald from heuristic tuning ($k_{\max}=(8,8,8)$, $N_k=2{,}456$) to worst-case certified Ewald on $N_{\mathrm{mol}}=750$ increases $N_k$ to 25,326 ($k_{\max}=(18,18,18)$, $2.97\times$ slowdown, 138.9~steps/s) at tolerance $1.0~\mathrm{kJ/mol}$ ($\approx 3 \times 10^{-5}$ relative) and to 74,438 ($k_{\max}=(26,26,26)$, $30.3\times$ $k$-vectors, $7.28\times$ slowdown, 56.7~steps/s) at strict absolute tolerance $5 \times 10^{-4}~\mathrm{kJ/mol}$, directly quantifying the runtime cost of worst-case $L_1$ certification.
+
+\paragraph{Exact-Matched Certification Overhead and Sensitivity Analysis (Figure~\ref{fig:certnve}).}
+Comparing the certified Verlet list against an uncertified fused-graph Verlet list rebuilt on the \emph{exact same step indices} (24 rebuilds at 100k atoms and 13 at 1M atoms, with zero overflows and matched $|\Delta E/E_0| = 6.65 \times 10^{-7}$ vs.\ $6.21 \times 10^{-7}$ at 100k and $2.80 \times 10^{-7}$ vs.\ $2.74 \times 10^{-7}$ at 1M, $n=5$ trials) yields an overhead of $+35.8\% \pm 1.0\%$ ($+0.0343$~ms/step; $7{,}671.9$ vs.\ $10{,}415.6$~steps/s) at 100k atoms---where the per-step 4-byte host synchronization splits a 0.081~ms CUDA graph---and $+5.4\% \pm 0.2\%$ ($+0.0601$~ms/step; $858.3$ vs.\ $905.0$~steps/s) at 1M atoms.
+To evaluate test-suite sensitivity, 34 targeted single-site code perturbations across all eight core subsystems (including adaptive coordinate-margin guards, four SPME B-spline/Hermite/spread/gather perturbations, and a 1-ULP downward shift in the certified bound wrapper) were executed in isolated processes; all 34 perturbations were detected within 52.6~s (Supporting Information, Figure~S1). This serves as a targeted regression sensitivity check rather than exhaustive compiler-grade mutation testing.
+
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of \atoms\ against formal MD efforts, verified numerical analysis and compilers, MD truncation theory, and production GPU simulation engines.}\label{tab:related}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}p{3.0cm}L@{}}
+\toprule
+Work & Domain & Formal Proofs & FP / Truncation Bounds & Neighbor List / Execution \\
+\midrule
+\atoms & PBC LJ, AMBER, Ewald, SPME, Verlet & 168 Lean~4 proofs (30 witnesses) & \code{FloatLib} PTX + $\Z^3$/Fourier + $\Q$ certificates & \code{certifiedDeltaRound} + Warp/\code{cuFFT} GPU ($1.51\times$--$2.45\times$ LJ, $1.10\times$--$1.57\times$ SPME vs.\ CUDA) \\
+\code{LeanLJ}\cite{ugwuanyi2025leanlj} & PBC LJ energy & Lean $\R$ vs.\ \code{Float} specs & None & All-pairs CPU eval vs.\ NIST \\
+Lean Dim.\cite{bobbin2025dim} & SI units, Buckingham $\pi$, 1D LJ & Abelian exponent group & None & Compile-time dimensional check \\
+\code{VCFloat2} / ODEs\cite{appel2024vcfloat2,kellison2022ode} & C FP kernels \& leapfrog ODEs & Coq + \code{Flocq} + \code{VST} & Automated roundoff \& ODE error bounds & Verified CPU C (\code{CompCert}\cite{leroy2009compcert}) \\
+\code{Gappa} / \code{FPTaylor}\cite{dedinechin2011gappa,solovyev2019fptaylor} & Elementary \& general FP & Coq / HOL-Light certificates & Interval \& symbolic Taylor roundoff & Automated static FP analyzers \\
+\code{FloatLib} / \code{Flocq} / \code{FloatSpec}\cite{george2026floatlib,boldo2011flocq,floatspec2025} & Multi-format FP libraries & Lean~4 / Coq FP models & Verified rounding \& interval $\Q$ & Floating-point foundation used by \atoms \\
+Kim et al.\cite{kim2023neighbor} & NL artifacts in MD & Analytical + empirical & None & Identifies GROMACS dual-list pruning artifacts \\
+Kolafa \& Perram\cite{kolafa1992ewald} & Ewald cutoffs & Asymptotic derivations & Heuristic RMS formulas & Uncertified parameter tuning \\
+OpenMM / AMBER / GROMACS / LAMMPS\cite{eastman2024openmm8,salomonferrer2013amber,pall2020gromacs,thompson2022lammps} & Production MD & None & None formal & Multi-GPU / CUDA PME (6,489~steps/s at $N_{\mathrm{mol}}=8{,}000$) \\
+DMFF / Warp / ALCHEMI\cite{wang2023dmff,macklin2022warp,nvalchemiops2025} & Differentiable GPU MD / MLIP & None & None formal & JAX/Warp differentiable GPU kernels \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{Related Work}\label{sec:related}
+
+Table~\ref{tab:related} positions \atoms\ relative to formal MD studies, verified numerical analysis, verified compilers, MD theory, and production GPU simulation engines.
+\code{LeanLJ}\cite{ugwuanyi2025leanlj} and Lean dimensional analysis\cite{bobbin2025dim} address exact-$\R$ LJ energy and 1D scaling laws without 3D gradients, symplectic integrators, or GPU execution.
+In verified numerical software, \code{Flocq},\cite{boldo2011flocq} \code{FloatSpec},\cite{floatspec2025} \code{FloatLib},\cite{george2026floatlib} \code{Gappa},\cite{dedinechin2011gappa} \code{FPTaylor},\cite{solovyev2019fptaylor} and \code{VCFloat2}\cite{appel2024vcfloat2} (applied to verified ODEs by Kellison and Appel\cite{kellison2022ode}) establish rigorous floating-point roundoff analysis, while \code{CompCert}\cite{leroy2009compcert} verifies CPU C compilation; \atoms\ adapts \code{FloatLib} to 3D GPU MD kernels and outward-rounded $\Q$ certificates while relying on syntactic PTX inspection in the absence of a verified CUDA compiler.
+Addressing the neighbor-list and Ewald truncation concerns highlighted by Kim et al.\cite{kim2023neighbor} and Kolafa and Perram,\cite{kolafa1992ewald} \atoms\ combines \code{certifiedDeltaRound}, rational Ewald tails, and 168 machine-checked proofs (including exact-$\R$ SPME) with PTX-audited Warp and \code{cuFFT} GPU execution, trading the multi-GPU and heterogeneous biomolecular generality of OpenMM,\cite{eastman2013openmm4,eastman2024openmm8} AMBER \code{pmemd.cuda},\cite{salomonferrer2013amber} GROMACS,\cite{abraham2015gromacs,pall2020gromacs} LAMMPS,\cite{thompson2022lammps} DMFF,\cite{wang2023dmff} and Warp/ALCHEMI\cite{macklin2022warp,nvalchemiops2025} for machine-checked specifications and competitive single-GPU throughput across liquid LJ, batched L-Ala2, and periodic water SPME.
+
+
+\section{Conclusion}\label{sec:conclusion}
+
+\atoms\ combines 168 machine-checked Lean~4 declarations (138 theorems and 30 non-vacuity witnesses spanning LJ, AMBER, direct Ewald, and cardinal B-spline SPME), \code{FloatLib} PTX-aligned open-boundary LJ and build-time Verlet bounds, outward-rounded rational evaluators, eight PTX-audited GPU modules, and adaptive runtime neighbor-list guards ($+35.8\%$ overhead at 100k atoms; $+5.4\%$ at 1M atoms) with $1.10\times$--$2.45\times$ throughput speedups over native OpenMM~8.6.1 CUDA across pre-equilibrated liquid LJ, batched L-Ala2, and periodic water SPME ($57\times$--$104\times$ faster than direct Ewald).
+Formal guarantees apply strictly to single force, Ewald, SPME, and neighbor-list build evaluations and to exact-$\R$ symplecticity: arbitrary-$\Delta t$ energy conservation, SPME mesh-truncation and single-precision Hermite table errors, chaotic multi-step trajectories, and thermodynamic observables remain uncertified, and Warp lowering, \code{cuFFT}, \code{CUB}, NVRTC, \code{ptxas}, CUDA drivers, and GPU hardware remain outside the formally verified boundary (part of the unverified execution TCB).
+
+\paragraph{Current limitations and future work.}
+Four extensions remain for future work: (1) certified SPME mesh-truncation error bounds extending our exact-$\R$ SPME formalization to match our rational direct-Ewald certificates, together with dipole-aware bounds to reduce the $3.0\times$--$7.3\times$ worst-case $L_1$ overhead; (2) holonomic bond constraints (SHAKE/RATTLE) and NPT barostats; (3) \code{FloatLib} proofs for multi-step reuse displacement checks, rounding-instruction lowering, and AMBER, Ewald, and SPME kernels (including Hermite $H(r^2)$ interpolation error); and (4) heterogeneous biomolecular SPME and multi-GPU scaling.
+
+\begin{suppinfo}
+Supporting Information is available as a companion PDF containing: complete 115-entry Lean~4 theorem and witness catalog spanning all 168 machine-checked declarations (Table~S1); complete 55-configuration idle RTX~3090 single-GPU throughput table including exact OpenMM PME versus \atoms\ SPME $(\alpha, \text{grid})$ parity and energy deviations (Table~S2); per-perturbation detection times for the 34-case regression sensitivity suite across all eight core subsystems (Figure~S1); and the $K=5$-seed $N_{\mathrm{mol}}=256$ direct-Ewald flexible SPC/E validation summary with hardware and software details (Table~S3).
+\end{suppinfo}
+
+\section*{Data Availability}
+
+All Lean~4 proofs, NVIDIA Warp GPU kernels, verification tools, benchmark datasets, and figure-generation scripts are archived under the MIT license at \url{https://github.com/protortyp/atoms} (commit-pinned release with Zenodo DOI upon publication; companion overview at \url{https://protortyp.github.io/atoms/}).
+End-to-end reproduction instructions for all proofs, PTX checks, differential suites, benchmarks, figures, and this manuscript are included in the repository.
+
+\begin{acknowledgement}
+Large language model tools (Anthropic Claude Opus~4.5 / Sonnet~4.5 and Google Gemini~2.5~Pro) assisted with manuscript prose editing, formatting, and critical review under the author's supervision; substantive software-engineering assistance is disclosed in Section~\ref{sec:ptx}.
+The author takes full responsibility for all scientific claims, formal proofs, measurements, and software artifacts.
+\end{acknowledgement}
+
+{\fontsize{8.5pt}{10pt}\selectfont\setlength{\bibsep}{1.8pt plus 0.5pt}\bibliography{references}}
+
+\begin{tocentry}
+\centering
+\includegraphics[width=3.25in,height=1.75in,keepaspectratio]{figures/toc_graphic.pdf}
+\end{tocentry}
+
+\end{document}

@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: "atoms: Machine-Checked Force Fields, Numerical Error Certificates, and PTX-Audited GPU Molecular Dynamics"
+message: "If you use this software or formalization, please cite it using the metadata below."
+type: software
+authors:
+  - family-names: Engel
+    given-names: Christian
+    email: chris@christianengel.dev
+    orcid: "https://orcid.org/0009-0007-8205-9231"
+    affiliation: Independent Researcher
+repository-code: "https://github.com/protortyp/atoms"
+url: "https://protortyp.github.io/atoms/"
+license: MIT
+keywords:
+  - molecular dynamics
+  - formal verification
+  - Lean 4
+  - IEEE-754 floating-point error bounds
+  - neighbor lists
+  - Smooth Particle Mesh Ewald
+  - GPU computing

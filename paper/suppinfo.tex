@@ -1,0 +1,295 @@
+% Supporting Information for ACS / Journal of Chemical Theory and Computation (JCTC).
+\documentclass[journal=jctcce,manuscript=suppinfo]{achemso}
+\SectionNumbersOn
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{amsmath,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{longtable}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\let\origunderscore\_
+\renewcommand{\_}{\origunderscore\allowbreak}
+\newcommand{\code}[1]{\texttt{\scriptsize #1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\atoms}{\code{atoms}}
+
+\title{\texttt{atoms}: Machine-Checked Force Fields,\\Numerical Error Certificates, and PTX-Audited\\GPU Molecular Dynamics}
+
+\author{Christian Engel}
+\affiliation{Independent Researcher $\cdot$ ORCID: \href{https://orcid.org/0009-0007-8205-9231}{0009-0007-8205-9231}}
+\email{chris@christianengel.dev}
+
+\begin{document}
+
+\section{Complete Lean~4 Theorem and Witness Catalog}\label{sec:si_theorems}
+
+Table~\ref{tab:si_ledger} catalogs all 115 formal specification entries (85 theorem groups \code{T-01}--\code{T-85} and 30 closed zero-hypothesis non-vacuity witnesses \code{W-01}--\code{W-30}), spanning 168 machine-checked top-level declarations across 17 Lean~4 modules (Lean~4~v4.36.0, \code{mathlib4}~commit~\code{fc4f59e5}, \code{FloatLib}~v4.1.0).
+Every declaration compiles with zero \code{sorry} and depends solely on the standard Lean logical axioms (\code{propext}, \code{Classical.choice}, and \code{Quot.sound}).
+
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{1.05cm}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}p{4.55cm}>{\raggedright\arraybackslash}p{7.05cm}@{}}
+\caption{Complete Lean~4 theorem and zero-hypothesis witness catalog (115 specification entries covering 168 machine-checked declarations under standard axioms only).}\label{tab:si_ledger} \\
+\toprule
+ID & Module & Declaration(s) & Formal Statement \\
+\midrule
+\endfirsthead
+\multicolumn{4}{@{}l}{\footnotesize\emph{Table~\ref{tab:si_ledger} continued from previous page}} \\
+\toprule
+ID & Module & Declaration(s) & Formal Statement \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r@{}}{\footnotesize\emph{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+T-01 & \code{PBC} & \code{minImage\_neg} & Antisymmetry: $\Delta(r_j, r_i) = -\Delta(r_i, r_j)$ \\
+T-02 & \code{PBC} & \code{minImage\_bounded} & Component bound: $\lvert\Delta_k\rvert \le L_k / 2$ \\
+T-03 & \code{LennardJones} & \code{ljForce\_eq\_neg\_grad} & Pair force $= -\nabla_{r_i} U_{\text{LJ}}(r)$ \\
+T-04 & \code{LennardJones} & \code{ljForce\_newton3} & $F_{ij} = -F_{ji}$ and $\sum_i F_i = 0$ \\
+T-05 & \code{LennardJones} & \code{ljEnergy\_se3\_invariant} & Open-boundary LJ energy $SE(3)$-invariant \\
+T-06 & \code{Verlet} & \code{verlet\_time\_reversible} & Velocity-flipping step recovers exact initial state \\
+T-07 & \code{Verlet} & \code{verlet\_momentum\_conserved} & $\sum F_i = 0 \implies \sum m_i v_i$ conserved \\
+T-08 & \code{Verlet} & \code{verlet\_symplectic}, \code{verletStep\_det\_one} & Step Jacobian satisfies $J^T \Omega J = \Omega$, $\det J = 1$ \\
+T-09 & \code{CellList} & \code{cellList\_pairs\_eq\_allPairs} & PBC 27-neighbor scan ($L_{\text{cell}} \ge r_c$) equals all cutoff pairs \\
+T-10 & \code{CellList} & \code{cellList\_energy\_eq\_naive} & Cell-list LJ energy equals $O(N^2)$ naive energy \\
+T-11 & \code{ForceField.\allowbreak Bonds} & \code{bondForce\_eq\_neg\_grad} & Harmonic bond force $= -\nabla U_{\text{bond}}$ \\
+T-12 & \code{ForceField.\allowbreak Angles} & \code{angleForce\_eq\_neg\_grad} & Harmonic angle force $= -\nabla U_{\text{angle}}$ (3 atoms) \\
+T-13 & \code{ForceField.\allowbreak Dihedrals} & \code{dihedralForce\_eq\_neg\_grad} & 4-body dihedral force $= -\nabla U_{\text{dih}}$ (4 atoms) \\
+T-14 & \code{ForceField.\allowbreak Coulomb} & \code{coulombForce\_eq\_neg\_grad} & Coulomb + 1--4 force $= -\nabla U_{\text{coul}}$ \\
+T-15 & \code{ForceField.\allowbreak Symmetry} & \code{amberEnergy\_se3\_invariant} & Full AMBER energy $SE(3)$-invariant \\
+T-16 & \code{ForceField.\allowbreak Symmetry} & \code{amberForce\_newton3} & Total AMBER force $\sum_i F_i = 0$ \\
+T-17 & \code{ForceField.\allowbreak Symmetry} & \code{amberForce\_so3\_equivariant} & Forces rotate equivariantly under $R \in SO(3)$ \\
+T-18 & \code{ForceField.\allowbreak Ewald} & \code{ewaldRealForce\_eq\_neg\_grad} & Real-space \code{erfc($\alpha$r)/r} PBC force $= -\nabla U_{\text{real}}$ \\
+T-19 & \code{ForceField.\allowbreak Ewald} & \code{ewaldRecipForce\_eq\_neg\_grad} & Reciprocal $k$-space Fourier force $= -\nabla U_{\text{recip}}$ \\
+T-20 & \code{ForceField.\allowbreak Ewald} & \code{ewaldExclusionForce\_eq\_neg\_grad} & Exclusion/1--4 (\code{excPbc}, $r \to 0$ limit) force $= -\nabla U_{\text{exc}}$ \\
+T-21 & \code{ForceField.\allowbreak Ewald} & \code{ewaldDipoleForce\_eq\_neg\_grad} & Surface dipole force $= -\nabla U_{\text{dipole}}$ \\
+T-22 & \code{ForceField.\allowbreak Ewald} & \code{ewaldForce\_eq\_neg\_grad} & Total Ewald force $= -\nabla U_{\text{ewald}}$ \\
+T-23 & \code{ForceField.\allowbreak Ewald} & \code{ewaldForce\_newton3} & Total Ewald $\sum_i F_i = 0$ (+ \code{Real}/\code{Recip}/\code{Exclusion}) \\
+T-24 & \code{ForceField.\allowbreak Ewald} & \code{ewaldEnergy\_translation\_invariant} & Total tin-foil Ewald energy invariant under translation \\
+T-25 & \code{ForceField.\allowbreak Ewald} & \code{ewaldBackground\_eq\_zero\_of\_neutral}, \code{ewaldDipoleForce\_sum\_of\_neutral}, \code{ewaldDipoleEnergy\_translation\_invariant\_of\_neutral} & Neutral ($\sum q_i = 0$): $U_{\text{bg}}=0$, dipole $\sum F_i=0$, translation-invariant \\
+T-26 & \code{ForceField.\allowbreak SPME} & \code{bspline\_support}, \code{bspline\_nonneg}, \code{bspline\_continuous} & Cardinal B-spline $M_n$ ($n \ge 2$): compact support $[0, n]$, non-negativity, continuity \\
+T-27 & \code{ForceField.\allowbreak SPME} & \code{hasDerivAt\_bspline} & Exact derivative $M_n'(u) = M_{n-1}(u) - M_{n-1}(u-1)$ everywhere on $\mathbb{R}$ ($n \ge 3$) \\
+T-28 & \code{ForceField.\allowbreak SPME} & \code{bspline\_sum\_int\_eq\_one}, \code{bspline\_partition\_of\_unity} & Cardinal B-spline partition of unity $\sum_{k \in \mathbb{Z}} M_n(u - k) = 1$ \\
+T-29 & \code{ForceField.\allowbreak SPME} & \code{periodicBspline\_nonneg}, \code{hasDerivAt\_periodicBspline}, \code{periodicBspline\_sum\_eq\_one} & Periodic B-spline non-negativity, derivative ($p \ge 3$), and partition of unity \\
+T-30 & \code{ForceField.\allowbreak SPME} & \code{bsplineDeriv\_sum\_zero}, \code{periodicBspline\_add\_int}, \code{periodicBspline\_eq\_scatter} & Derivative sum zero, integer-shift periodicity, and exact $p$-point scatter equivalence ($p \le K$) \\
+T-31 & \code{ForceField.\allowbreak SPME} & \code{spmeGrid\_charge\_conserved} & Charge spreading preserves total charge: $\sum_n Q(n) = \sum_i q_i$ \\
+T-32 & \code{ForceField.\allowbreak SPME} & \code{bsplineModulusSq\_nonneg}, \code{spmeRecipEnergy\_nonneg} & Non-negativity of $\lvert b(m)\rvert^2$ and SPME reciprocal energy $U_{\text{recip}}^{\text{SPME}} \ge 0$ \\
+T-33 & \code{ForceField.\allowbreak SPME} & \code{spmeRecipEnergy\_parseval\_conv} & 3D DFT Parseval equivalence between $k$-space energy and real-space grid convolution $\frac{1}{2}\sum_n Q(n)(\theta \star Q)(n)$ \\
+T-34 & \code{ForceField.\allowbreak SPME} & \code{spmeWeightGrad\_sum\_zero}, \code{spmeConstPotential\_force\_zero} & Weight-gradient sum zero and zero force under constant grid potential \\
+T-35 & \code{ForceField.\allowbreak SPME} & \code{spmeRecipEnergy\_grid\_shift\_invariant}, \code{spmeEnergy\_total\_grid\_shift\_invariant} & Invariance of reciprocal and total SPME energy under integer grid-spacing translations \\
+T-36 & \code{ForceField.\allowbreak SPME} & \code{spmeRecipForce\_eq\_neg\_grad} & Exact SPME reciprocal gather force $= -\nabla U_{\text{recip}}^{\text{SPME}}$ ($p \ge 3$) \\
+T-37 & \code{ForceField.\allowbreak SPME} & \code{spmeEnergy\_total\_eq\_neg\_grad} & Total SPME force (real + reciprocal + exclusion + dipole) $= -\nabla U_{\text{SPME}}$ \\
+T-38 & \code{NeighborList} & \code{minImage\_triangle\_disp} & Unconditional PBC min-image triangle inequality across arbitrary wraps \\
+T-39 & \code{NeighborList} & \code{verletOverflowCount\_eq\_zero\_iff}, \code{verletCandList\_nodup} & \code{overflowCount = 0} iff all candidate lists fit \code{maxNeighbors}; \code{Nodup} \\
+T-40 & \code{NeighborList} & \code{verletBuild\_complete}, \code{verletBuild\_complete\_rc} & Completeness up to \code{rList - deltaRound} under cell/cutoff slack \code{deltaRound} \& \code{overflow = 0} \\
+T-41 & \code{NeighborList} & \code{verletReuse\_complete\_of\_disp} & Multi-step reuse completeness under pairwise PBC displacement $\le r_{\text{skin}} - \delta_r$ \\
+T-42 & \code{NeighborList} & \code{add\_le\_top2DispSum}, \code{verletReuse\_complete\_of\_top2}, \code{verletReuse\_complete\_of\_maxDisp} & Certified reuse via top-2 sum $d_1 + d_2 \le r_{\text{skin}} - \delta_r$ or $2 \max d_i$ \\
+T-43 & \code{NeighborList} & \code{verletLJEnergy\_eq\_naive} & Complete Verlet neighbor LJ energy equals $O(N^2)$ \code{naivePBCLJEnergy} \\
+T-44 & \code{NeighborList} & \code{wrap1dModel\_error} & \code{wrap1dModel} maps bounded \code{x} into $[0, L)$ within \code{wrapAxisErr + u * L} \\
+T-45 & \code{NeighborList} & \code{cell1DModel\_perturb} & \code{cell1DModel} equals exact \code{cell1D} within \code{cellAxisDeltaRound} under PBC \\
+T-46 & \code{NeighborList} & \code{cellOfModel\_perturbBound} & \code{cellDeltaRound3D $\le$ delta} implies \code{CellPerturbBound} \\
+T-47 & \code{NeighborList} & \code{minImage1DModel\_error} & 1D \code{minImage} error $\le \text{minImageAxisErr}$ (\code{div} \& \code{mul invL}) \\
+T-48 & \code{NeighborList} & \code{cutoffScreenModel\_bound} & \code{certifiedDeltaRound $\le$ delta} implies \code{CutoffScreenBound} for \code{cutoffAcceptPtx} \\
+T-49 & \code{NeighborList} & \code{verletBuildFP\_complete} & End-to-end IEEE-754 Verlet NL completeness under \code{certifiedDeltaRound $\le$ deltaRound} \\
+T-50 & \code{NeighborList} & \code{verletBuildFP\_complete\_binary32} & \code{binary32} ($u=2^{-24}$, $\eta=2^{-150}$, \code{useDiv=false}) FP completeness \\
+T-51 & \code{NeighborList} & \code{verletBuildFP\_complete\_binary64} & \code{binary64} ($u=2^{-53}$, $\eta=2^{-1075}$, \code{useDiv=true}) FP completeness \\
+T-52 & \code{LJFloatError} & \code{ljPairForceEval\_error} & Schedule-polymorphic \code{IsLJPairForceEval} (unfused, FMA, PTX) Euclidean error $\le \text{ljForceErrorBound}$ \\
+T-53 & \code{LJFloatError} & \code{ljPairForceUnfused\_error} & Unfused \code{ljPairForceUnfused} Euclidean error $\le \text{ljForceErrorBound}$ \\
+T-54 & \code{LJFloatError} & \code{ljPairForceFma\_error} & FMA-contracted \code{ljPairForceFma} Euclidean error $\le \text{ljForceErrorBound}$ \\
+T-55 & \code{LJFloatError} & \code{ljPairForce\_error\_binary32} & \code{binary32} ($u=2^{-24}$, $\eta=2^{-150}$, $r_d=0$, $r_{s2}=2u$) pair bound \\
+T-56 & \code{LJFloatError} & \code{ljPairForce\_error\_binary64} & \code{binary64} ($u=2^{-53}$, $\eta=2^{-1075}$, $r_d=0$, $r_{s2}=2u$) pair bound \\
+T-57 & \code{LJFloatError} & \code{ljPairForce\_diffPos\_error\_binary32} & \code{binary32} pair bound with $d = r_j - r_i$ subtraction rounding ($r_d=2^{-24}$) \\
+T-58 & \code{LJFloatError} & \code{ljPairForce\_diffPos\_error\_binary64} & \code{binary64} pair bound with $d = r_j - r_i$ subtraction rounding ($r_d=2^{-53}$) \\
+T-59 & \code{LJFloatError} & \code{ljTotalForce\_error} & Multi-neighbor ($M$ terms) left-to-right \code{Model.add} accumulation error $\le \text{ljMultiForceErrorBound}$ \\
+T-60 & \code{LJFloatError} & \code{ljPairForcePtx\_error} & Emitted PTX \code{ljPairForcePtx} (\code{wp.dot} \code{yxz}, \code{sr2*sr4}, \code{fma(sr6,sr6,sr12)}, \code{eps*24}) pair bound \\
+T-61 & \code{LJFloatError} & \code{ljTotalForceAccum\_error} & Schedule-polymorphic \code{IsLJAccumStep} (\code{sub+mul} / \code{fma}) $M$-neighbor bound $\le \text{ljMultiForceErrorBound}$ \\
+T-62 & \code{LJFloatError} & \code{ljTotalForceFma\_error} & SASS FMA contraction \code{fma(-coeff, d, fi)} $M$-neighbor bound $\le \text{ljMultiForceErrorBound}$ \\
+T-63 & \code{LJFloatError} & \code{ljTotalForceSubMul\_error} & Emitted PTX \code{sub(fi, mul(d, coeff))} $M$-neighbor bound $\le \text{ljMultiForceErrorBound}$ \\
+T-64 & \code{ForceField.\allowbreak EwaldBounds} & \code{erfcReal\_eq\_integral\_Ioi} & Integral representation $\mathrm{erfc}(x) = \frac{2}{\sqrt{\pi}} \int_x^\infty e^{-t^2}\,dt$ \\
+T-65 & \code{ForceField.\allowbreak EwaldBounds} & \code{erfcReal\_pos} & Strict positivity $\mathrm{erfc}(x) > 0$ for all $x \in \mathbb{R}$ \\
+T-66 & \code{ForceField.\allowbreak EwaldBounds} & \code{erfcReal\_antitone} & Antitonicity $x \le y \implies \mathrm{erfc}(y) \le \mathrm{erfc}(x)$ \\
+T-67 & \code{ForceField.\allowbreak EwaldBounds} & \code{erfcReal\_le\_exp} & Gaussian bound $\mathrm{erfc}(x) \le e^{-x^2}$ for $x \ge 0$ \\
+T-68 & \code{ForceField.\allowbreak EwaldBounds} & \code{erfcReal\_le\_mills} & Mills bound $\mathrm{erfc}(x) \le \frac{e^{-x^2}}{\sqrt{\pi}\, x}$ for $x > 0$ \\
+T-69 & \code{ForceField.\allowbreak EwaldBounds} & \code{ewaldRealTailEnergy\_bound} & Primary-cell real-space omitted tail energy $\lvert U_{\text{real}}^{\text{tail}}\rvert \le \text{realM0Bound}$ \\
+T-70 & \code{ForceField.\allowbreak EwaldBounds} & \code{ewaldRealLatticeTail\_bound} & Full infinite $\mathbb{Z}^3$ periodic lattice real-space tail $\lvert U_{\text{real}}^{\mathbb{Z}^3,\text{tail}}\rvert \le \text{realFullBound}$ \\
+T-71 & \code{ForceField.\allowbreak EwaldBounds} & \code{ewaldRealTailForce\_bound} & Real-space tail force norm $\lVert F_{\text{real},i}^{\text{tail}}\rVert \le \text{realTailForceBound}$ \\
+T-72 & \code{ForceField.\allowbreak EwaldBounds} & \code{ewaldRecipTailEnergy\_bound} & Omitted $\mathbb{Z}^3 \setminus \text{boxKVecs}$ Fourier tail energy $\lvert U_{\text{recip}}^{\text{tail}}\rvert \le \text{recipTruncBound}$ \\
+T-73 & \code{ForceField.\allowbreak EwaldBounds} & \code{ewaldRecipTailForce\_bound} & Reciprocal tail force norm $\lVert F_{\text{recip},i}^{\text{tail}}\rVert \le \text{recipTailForceBound}$ \\
+T-74 & \code{ForceField.\allowbreak EwaldBounds} & \code{chooseEwaldParams\_certified} & Parameter selector satisfies $\text{realBound} + \text{recipBound} \le \text{tol}$ \\
+T-75 & \code{ForceField.\allowbreak EwaldBounds} & \code{chooseEwaldParams\_ewald\_error\_le} & Combined omitted lattice real + Fourier truncation $\lvert U_{\text{tail}}\rvert \le \text{tol}$ \\
+T-76 & \code{CertifiedBounds} & \code{roundRat\_binary64\_up\_ge} & Finite upward-rounded \code{roundRatUp64 q} satisfies $(q:\mathbb{R}) \le \text{toReal}$ \\
+T-77 & \code{CertifiedBounds} & \code{ljForceErrorBoundCert\_ge} & Rational \code{ljForceErrorBoundCert} (with \code{sqrt3Upper}) $\ge \text{ljForceErrorBound}$ \\
+T-78 & \code{CertifiedBounds} & \code{ljMultiForceErrorBoundCert\_ge} & Rational \code{ljMultiForceErrorBoundCert} $\ge \text{ljMultiForceErrorBound}$ \\
+T-79 & \code{CertifiedBounds} & \code{ljPairForceEval\_error\_cert} & End-to-end \code{IsLJPairForceEval} error $\le \text{toReal}(\text{roundRatUp64 } B_{\text{pair}})$ \\
+T-80 & \code{CertifiedBounds} & \code{ljTotalForceAccum\_error\_cert} & End-to-end $M$-neighbor LJ error $\le \text{toReal}(\text{roundRatUp64 } B_{\text{multi}})$ \\
+T-81 & \code{CertifiedBounds} & \code{realFullBoundCert\_ge} & Certified interval \code{realFullBoundCert} $\ge \text{realFullBound}$ \\
+T-82 & \code{CertifiedBounds} & \code{recipSlabCert\_ge} & Certified interval \code{recipSlabCert} $\ge \text{recipSlabOf}$ \\
+T-83 & \code{CertifiedBounds} & \code{recipTruncBoundCert\_ge} & Certified interval \code{recipTruncBoundCert} $\ge \text{recipTruncBound}$ \\
+T-84 & \code{CertifiedBounds} & \code{chooseEwaldParamsCert\_certified} & Constructive \code{chooseEwaldParamsCert} dominates real/recip bounds with sum $\le \text{tol}$ \\
+T-85 & \code{CertifiedBounds} & \code{chooseEwaldParamsCert\_ewald\_error\_le} & End-to-end Ewald lattice + Fourier truncation $\lvert U_{\text{tail}}\rvert \le \text{realBound}+\text{recipBound} \le \text{tol}$ \\
+W-01 & \code{Witnesses} & \code{witness\_verletBuild\_complete} & \code{verletBuild\_complete} ($N=2$, $L=12$, $3^3$ grid, $r_c=5/2$, $r_{\text{skin}}=1/2$, $\delta_r=10^{-3}$) \\
+W-02 & \code{Witnesses} & \code{witness\_certifiedDeltaRound\_binary32} & \code{certifiedDeltaRound} \code{binary32} positivity \& margin ($L=16$, $4^3$ grid, $r_{\text{list}}=3$, $X_{\max}=2$, \code{useDiv=false}) \\
+W-03 & \code{Witnesses} & \code{witness\_certifiedDeltaRound\_binary64} & \code{certifiedDeltaRound} \code{binary64} positivity \& margin ($L=16$, $4^3$ grid, $r_{\text{list}}=3$, $X_{\max}=2$, \code{useDiv=true}) \\
+W-04 & \code{Witnesses} & \code{witness\_verletBuildFP\_complete} & \code{verletBuildFP\_complete} (\code{FloatFormat.binary32}, parametric \code{useDiv : Bool}, $N=2$, $L=16$, $4^3$ grid, $r_c=2$, $r_{\text{skin}}=1$, $\delta_r=10^{-3}$) \\
+W-05 & \code{Witnesses} & \code{witness\_verletBuildFP\_complete\_binary32} & \code{verletBuildFP\_complete\_binary32} ($N=2$, $L=16$, $4^3$ grid, $r_c=2$, $r_{\text{skin}}=1$, \code{useDiv=false}, $u=2^{-24}$, $\delta_r=10^{-3}$) \\
+W-06 & \code{Witnesses} & \code{witness\_verletBuildFP\_complete\_binary64} & \code{verletBuildFP\_complete\_binary64} ($N=2$, $L=16$, $4^3$ grid, $r_c=2$, $r_{\text{skin}}=1$, \code{useDiv=true}, $u=2^{-53}$, $\delta_r=10^{-3}$) \\
+W-07 & \code{Witnesses} & \code{witness\_ljPairForce\_error\_binary32} & \code{ljPairForce\_error\_binary32} (\code{d = ⟨2, 0, 0⟩}, $\varepsilon=\sigma=1$) \\
+W-08 & \code{Witnesses} & \code{witness\_ljPairForce\_error\_binary64} & \code{ljPairForce\_error\_binary64} (\code{d = ⟨2, 0, 0⟩}, $\varepsilon=\sigma=1$) \\
+W-09 & \code{Witnesses} & \code{witness\_ljPairForce\_diffPos\_error\_binary32} & \code{ljPairForce\_diffPos\_error\_binary32} (Sterbenz \code{Model.sub 4 2}, \code{binary32}) \\
+W-10 & \code{Witnesses} & \code{witness\_ljPairForce\_diffPos\_error\_binary64} & \code{ljPairForce\_diffPos\_error\_binary64} (Sterbenz \code{Model.sub 4 2}, \code{binary64}) \\
+W-11 & \code{Witnesses} & \code{witness\_ljPairForcePtx\_error} & \code{ljPairForcePtx\_error} (\code{yxz} \code{wp.dot} FMA PTX schedule, \code{binary32}) \\
+W-12 & \code{Witnesses} & \code{witness\_ljTotalForce\_error} & \code{ljTotalForce\_error} ($M=2$ left-fold \code{Model.add}, \code{binary32}) \\
+W-13 & \code{Witnesses} & \code{witness\_ljTotalForceFma\_error} & \code{ljTotalForceFma\_error} ($M=2$ SASS \code{fma(-coeff, d, acc)}, \code{binary32}) \\
+W-14 & \code{Witnesses} & \code{witness\_ljTotalForceSubMul\_error} & \code{ljTotalForceSubMul\_error} ($M=2$ PTX \code{sub(acc, mul(d, coeff))}, \code{binary32}) \\
+W-15 & \code{Witnesses} & \code{witness\_ljForceErrorBoundCert\_ge} & \code{ljForceErrorBoundCert\_ge} (\code{binary32} rational upper bound vs real formula) \\
+W-16 & \code{Witnesses} & \code{witness\_ljMultiForceErrorBoundCert\_ge} & \code{ljMultiForceErrorBoundCert\_ge} ($M=12$ rational multi-neighbor certificate) \\
+W-17 & \code{Witnesses} & \code{witness\_realFullBoundCert\_ge} & \code{realFullBoundCert\_ge} ($L=3$, $k_e=1$, $\alpha=3$, $r_c=1$, $Q_1=2$, $Q_2=2$) \\
+W-18 & \code{Witnesses} & \code{witness\_recipSlabCert\_ge} & \code{recipSlabCert\_ge} (concrete Fourier slab upper bound: $k_e=1$, $V=27$, $Q_1=2$, $\lambda=3$, $k_{\max}=4$) \\
+W-19 & \code{Witnesses} & \code{witness\_recipTruncBoundCert\_ge} & \code{recipTruncBoundCert\_ge} (concrete Fourier truncation bound: $L=3$, $k_e=1$, $\alpha=3$, $Q_1=2$, $k_{\max}=(4,4,4)$) \\
+W-20 & \code{Witnesses} & \code{witness\_chooseEwaldParams\_ewald\_error\_le} & \code{chooseEwaldParams\_ewald\_error\_le} ($N=2$, $L=3$, $q=![1,-1]$, $Q_2=2$, $r_c=1$, $\text{tol}=10^{-3}$, \code{k\_max = chosen.2.1}) \\
+W-21 & \code{Witnesses} & \code{witness\_chooseEwaldParamsCert\_ewald\_error\_le} & \code{chooseEwaldParamsCert\_ewald\_error\_le} (constructive \code{$\Q$} Ewald tail witness: $N=2$, $L=3$, $q=![1,-1]$, $r_c=1$, $\text{tol}=10^{-3}$) \\
+W-22 & \code{Witnesses} & \code{witness\_dihedralForce\_eq\_neg\_grad} & \code{dihedralForce\_eq\_neg\_grad} (non-collinear 4-atom geometry, $F = -\nabla U$) \\
+W-23 & \code{Witnesses} & \code{witness\_ewaldForce\_eq\_neg\_grad} & \code{ewaldForce\_eq\_neg\_grad} ($N=3$, $q=![1,-2,1]$, exclusion \code{(0,1)}, 1--4 pair \code{(1,2)}, $r_c=4 < 10/2$) \\
+W-24 & \code{Witnesses} & \code{witness\_verlet\_symplectic} & \code{verlet\_symplectic} (3D harmonic oscillator $U(q)=\frac{1}{2}(q \cdot q)$, $F(q)=-q$, $m=1$, $\Delta t=0.1$) \\
+W-25 & \code{Witnesses} & \code{witness\_ljPairForceEval\_error\_cert} & \code{ljPairForceEval\_error\_cert} (\code{d=⟨2,0,0⟩}, $\varepsilon=\sigma=1$, \code{binary32}, proven \code{roundRatUp64} finiteness) \\
+W-26 & \code{Witnesses} & \code{witness\_ljTotalForceAccum\_error\_cert} & \code{ljTotalForceAccum\_error\_cert} (co-directional $M=2$ sum, \code{binary32}, proven \code{roundRatUp64} finiteness) \\
+W-27 & \code{Witnesses} & \code{witness\_verletReuse\_complete\_of\_top2} & \code{verletReuse\_complete\_of\_top2} ($N=2$, $L=12$, atoms crossing periodic wrap $x=0/12$) \\
+W-28 & \code{Witnesses} & \code{witness\_bspline\_order4\_5\_partition\_deriv} & Cardinal B-spline orders 4 \& 5 (\code{bspline\_partition\_of\_unity}, \code{hasDerivAt\_bspline}) \\
+W-29 & \code{Witnesses} & \code{witness\_spmeRecipForce\_eq\_neg\_grad} & \code{spmeRecipForce\_eq\_neg\_grad} ($N=2$, $4^3$ mesh, order 4, $q=![1,-1]$) \\
+W-30 & \code{Witnesses} & \code{witness\_spmeEnergy\_total\_eq\_neg\_grad} & \code{spmeEnergy\_total\_eq\_neg\_grad} ($N=3$, $4^3$ mesh, order 4, exclusion \code{(0,1)} + 1--4 pair \code{(1,2)}) \\
+\end{longtable}
+\endgroup
+
+\clearpage
+\section{Complete Single-GPU Throughput Measurements}\label{sec:si_bench}
+
+Table~\ref{tab:si_gpu} reports all 55 single-GPU benchmark configurations measured on an idle NVIDIA GeForce RTX 3090 ($n=5$ independent trials, reported as mean $\pm$ SD).
+All periodic SPC/E water runs begin from identical pre-equilibrated 300~K liquid configurations with symmetric 200-step unrescaled NVE warmups followed by 2,000 measured steps for PME and SPME; OpenMM PME and \atoms\ SPME resolve identical Ewald splitting parameters $\alpha$ and FFT mesh sizes ($27^3$, $45^3$, and $56^3$).
+
+\begingroup
+\fontsize{6.4pt}{7.8pt}\selectfont
+\setlength{\tabcolsep}{2.0pt}
+\renewcommand{\arraystretch}{1.12}
+\begin{longtable}{@{}llllrrrrlr@{}}
+\caption{Single-GPU throughput and NVE energy deviation across 55 benchmark configurations on an idle NVIDIA GeForce RTX 3090 ($n=5$ trials; speedups relative to OpenMM CUDA single precision; $\alpha$ in $\mathrm{nm}^{-1}$; NP: non-periodic).}\label{tab:si_gpu} \\
+\toprule
+System & Engine & Method & Mode & Atoms & Steps/s & ns/day & vs.\ CUDA & Grid, $\alpha$ & $|\Delta E/E_0|$ \\
+\midrule
+\endfirsthead
+\multicolumn{10}{@{}l}{\footnotesize\emph{Table~\ref{tab:si_gpu} continued from previous page}} \\
+\toprule
+System & Engine & Method & Mode & Atoms & Steps/s & ns/day & vs.\ CUDA & Grid, $\alpha$ & $|\Delta E/E_0|$ \\
+\midrule
+\endhead
+\midrule
+\multicolumn{10}{r@{}}{\footnotesize\emph{Continued on next page}} \\
+\endfoot
+\bottomrule
+\endlastfoot
+LJ Argon & OpenMM & PBC cutoff & CUDA single & 100,000 & 5,093.5 $\pm$ 9.4 & 880.2 & --- & --- & $1.56 \times 10^{-5}$ \\
+LJ Argon & OpenMM & PBC cutoff & CUDA mixed & 100,000 & 4,495.9 $\pm$ 13.7 & 776.9 & --- & --- & $1.51 \times 10^{-5}$ \\
+LJ Argon & OpenMM & PBC cutoff & OpenCL & 100,000 & 4,040.9 $\pm$ 12.5 & 698.3 & --- & --- & $1.60 \times 10^{-5}$ \\
+LJ Argon & atoms & Cell list & Py loop & 100,000 & 2,642.9 $\pm$ 1.8 & 456.7 & 0.52$\times$ & --- & $3.26 \times 10^{-7}$ \\
+LJ Argon & atoms & Cell list & CUDA graph & 100,000 & 2,693.0 $\pm$ 4.3 & 465.3 & 0.53$\times$ & --- & $3.26 \times 10^{-7}$ \\
+LJ Argon & atoms & Verlet & Py loop & 100,000 & 5,133.7 $\pm$ 180.0 & 887.1 & 1.01$\times$ & --- & $6.65 \times 10^{-7}$ \\
+LJ Argon & atoms & Verlet & CUDA graph & 100,000 & 7,683.0 $\pm$ 31.7 & 1,327.6 & 1.51$\times$ & --- & $6.65 \times 10^{-7}$ \\
+LJ Argon & OpenMM & PBC cutoff & CUDA single & 1,000,000 & 351.5 $\pm$ 5.9 & 60.7 & --- & --- & $2.10 \times 10^{-6}$ \\
+LJ Argon & OpenMM & PBC cutoff & CUDA mixed & 1,000,000 & 329.0 $\pm$ 0.8 & 56.9 & --- & --- & $1.93 \times 10^{-6}$ \\
+LJ Argon & OpenMM & PBC cutoff & OpenCL & 1,000,000 & 421.4 $\pm$ 1.6 & 72.8 & --- & --- & $2.05 \times 10^{-6}$ \\
+LJ Argon & atoms & Cell list & Py loop & 1,000,000 & 337.6 $\pm$ 0.1 & 58.3 & 0.96$\times$ & --- & $2.46 \times 10^{-7}$ \\
+LJ Argon & atoms & Cell list & CUDA graph & 1,000,000 & 338.6 $\pm$ 0.2 & 58.5 & 0.96$\times$ & --- & $2.46 \times 10^{-7}$ \\
+LJ Argon & atoms & Verlet & Py loop & 1,000,000 & 841.3 $\pm$ 1.1 & 145.4 & 2.39$\times$ & --- & $2.80 \times 10^{-7}$ \\
+LJ Argon & atoms & Verlet & CUDA graph & 1,000,000 & 860.2 $\pm$ 1.5 & 148.6 & 2.45$\times$ & --- & $2.80 \times 10^{-7}$ \\
+Ala2 (1$\times$) & OpenMM & No cutoff & Ref. & 22 & 131,981.6 $\pm$ 791.0 & 11,403.2 & --- & --- & $5.30 \times 10^{-3}$ \\
+Ala2 (1$\times$) & OpenMM & No cutoff & CUDA single & 22 & 71,757.2 $\pm$ 65.5 & 6,199.8 & --- & --- & $4.96 \times 10^{-3}$ \\
+Ala2 (1$\times$) & OpenMM & No cutoff & CUDA mixed & 22 & 68,613.3 $\pm$ 5.7 & 5,928.2 & --- & --- & $1.06 \times 10^{-3}$ \\
+Ala2 (1$\times$) & OpenMM & No cutoff & OpenCL & 22 & 48,269.9 $\pm$ 1,507.8 & 4,170.5 & --- & --- & $1.77 \times 10^{-3}$ \\
+Ala2 (1$\times$) & atoms & Batched & Py loop & 22 & 5,715.7 $\pm$ 84.6 & 493.8 & 0.08$\times$ & --- & $2.97 \times 10^{-3}$ \\
+Ala2 (1$\times$) & atoms & Batched & CUDA graph & 22 & 33,229.0 $\pm$ 666.5 & 2,871.0 & 0.46$\times$ & --- & $3.70 \times 10^{-3}$ \\
+Ala2 (1024$\times$) & OpenMM & NP cutoff & CUDA single & 22,528 & 14,068.2 $\pm$ 20.8 & 1,215.5 & --- & --- & $4.23 \times 10^{-2}$ \\
+Ala2 (1024$\times$) & OpenMM & NP cutoff & CUDA mixed & 22,528 & 12,982.6 $\pm$ 13.3 & 1,121.7 & --- & --- & $6.69 \times 10^{-3}$ \\
+Ala2 (1024$\times$) & OpenMM & NP cutoff & OpenCL & 22,528 & 13,053.8 $\pm$ 34.4 & 1,127.8 & --- & --- & $4.34 \times 10^{-2}$ \\
+Ala2 (1024$\times$) & atoms & Batched & Py loop & 22,528 & 5,616.4 $\pm$ 38.5 & 485.3 & 0.40$\times$ & --- & $9.73 \times 10^{-4}$ \\
+Ala2 (1024$\times$) & atoms & Batched & CUDA graph & 22,528 & 17,159.9 $\pm$ 271.9 & 1,482.6 & 1.22$\times$ & --- & $1.05 \times 10^{-3}$ \\
+SPC/E (750) & OpenMM & Ewald & CUDA single & 2,250 & 4,784.1 $\pm$ 20.6 & 413.4 & --- & --- & $1.65 \times 10^{-4}$ \\
+SPC/E (750) & OpenMM & Ewald & CUDA mixed & 2,250 & 4,735.1 $\pm$ 10.9 & 409.1 & --- & --- & $1.47 \times 10^{-4}$ \\
+SPC/E (750) & OpenMM & Ewald & OpenCL & 2,250 & 1,607.6 $\pm$ 1.0 & 138.9 & --- & --- & $1.71 \times 10^{-4}$ \\
+SPC/E (750) & OpenMM & PME & CUDA single & 2,250 & 19,741.9 $\pm$ 32.3 & 1,705.7 & --- & $27^3$, 2.9203 & $1.43 \times 10^{-4}$ \\
+SPC/E (750) & OpenMM & PME & CUDA mixed & 2,250 & 19,383.9 $\pm$ 90.6 & 1,674.8 & --- & $27^3$, 2.9203 & $3.83 \times 10^{-4}$ \\
+SPC/E (750) & OpenMM & PME & OpenCL & 2,250 & 14,617.0 $\pm$ 263.2 & 1,262.9 & --- & $26^3$, 2.9203 & $9.91 \times 10^{-5}$ \\
+SPC/E (750) & atoms & Ewald & Py loop & 2,250 & 410.5 $\pm$ 0.1 & 35.5 & 0.09$\times$ & --- & $9.09 \times 10^{-4}$ \\
+SPC/E (750) & atoms & Ewald & CUDA graph & 2,250 & 412.7 $\pm$ 0.1 & 35.7 & 0.09$\times$ & --- & $9.11 \times 10^{-4}$ \\
+SPC/E (750) & atoms & SPME & Py loop & 2,250 & 4,326.9 $\pm$ 13.4 & 373.8 & 0.22$\times$ & $27^3$, 2.9203 & $1.00 \times 10^{-3}$ \\
+SPC/E (750) & atoms & SPME & CUDA graph & 2,250 & 23,714.3 $\pm$ 178.7 & 2,048.9 & 1.20$\times$ & $27^3$, 2.9203 & $1.05 \times 10^{-3}$ \\
+SPC/E (4k) & OpenMM & Ewald & CUDA single & 12,000 & 697.3 $\pm$ 2.2 & 60.3 & --- & --- & $2.54 \times 10^{-5}$ \\
+SPC/E (4k) & OpenMM & Ewald & CUDA mixed & 12,000 & 695.4 $\pm$ 0.9 & 60.1 & --- & --- & $2.47 \times 10^{-5}$ \\
+SPC/E (4k) & OpenMM & Ewald & OpenCL & 12,000 & 227.1 $\pm$ 0.3 & 19.6 & --- & --- & $2.56 \times 10^{-5}$ \\
+SPC/E (4k) & OpenMM & PME & CUDA single & 12,000 & 7,373.8 $\pm$ 14.5 & 637.1 & --- & $45^3$, 2.9203 & $8.30 \times 10^{-5}$ \\
+SPC/E (4k) & OpenMM & PME & CUDA mixed & 12,000 & 7,201.8 $\pm$ 19.3 & 622.2 & --- & $45^3$, 2.9203 & $4.30 \times 10^{-5}$ \\
+SPC/E (4k) & OpenMM & PME & OpenCL & 12,000 & 5,310.4 $\pm$ 52.8 & 458.8 & --- & $44^3$, 2.9203 & $7.24 \times 10^{-5}$ \\
+SPC/E (4k) & atoms & Ewald & Py loop & 12,000 & 147.4 $\pm$ 0.1 & 12.7 & 0.21$\times$ & --- & $6.59 \times 10^{-4}$ \\
+SPC/E (4k) & atoms & Ewald & CUDA graph & 12,000 & 147.8 $\pm$ 0.1 & 12.8 & 0.21$\times$ & --- & $6.60 \times 10^{-4}$ \\
+SPC/E (4k) & atoms & SPME & Py loop & 12,000 & 4,275.4 $\pm$ 16.9 & 369.4 & 0.58$\times$ & $45^3$, 2.9203 & $9.14 \times 10^{-4}$ \\
+SPC/E (4k) & atoms & SPME & CUDA graph & 12,000 & 11,590.1 $\pm$ 27.8 & 1,001.4 & 1.57$\times$ & $45^3$, 2.9203 & $8.63 \times 10^{-4}$ \\
+SPC/E (8k) & OpenMM & Ewald & CUDA single & 24,000 & 255.7 $\pm$ 1.1 & 22.1 & --- & --- & $4.67 \times 10^{-7}$ \\
+SPC/E (8k) & OpenMM & Ewald & CUDA mixed & 24,000 & 255.2 $\pm$ 0.7 & 22.0 & --- & --- & $1.39 \times 10^{-10}$ \\
+SPC/E (8k) & OpenMM & Ewald & OpenCL & 24,000 & 71.9 $\pm$ 0.1 & 6.2 & --- & --- & $5.22 \times 10^{-7}$ \\
+SPC/E (8k) & OpenMM & PME & CUDA single & 24,000 & 6,489.5 $\pm$ 13.4 & 560.7 & --- & $56^3$, 2.9203 & $7.15 \times 10^{-5}$ \\
+SPC/E (8k) & OpenMM & PME & CUDA mixed & 24,000 & 6,317.8 $\pm$ 6.1 & 545.9 & --- & $56^3$, 2.9203 & $4.10 \times 10^{-5}$ \\
+SPC/E (8k) & OpenMM & PME & OpenCL & 24,000 & 4,520.3 $\pm$ 12.9 & 390.6 & --- & $56^3$, 2.9203 & $1.68 \times 10^{-4}$ \\
+SPC/E (8k) & atoms & Ewald & Py loop & 24,000 & 68.5 $\pm$ 0.0 & 5.9 & 0.27$\times$ & --- & $7.25 \times 10^{-4}$ \\
+SPC/E (8k) & atoms & Ewald & CUDA graph & 24,000 & 68.6 $\pm$ 0.1 & 5.9 & 0.27$\times$ & --- & $7.24 \times 10^{-4}$ \\
+SPC/E (8k) & atoms & SPME & Py loop & 24,000 & 4,143.2 $\pm$ 106.9 & 358.0 & 0.64$\times$ & $56^3$, 2.9203 & $8.11 \times 10^{-4}$ \\
+SPC/E (8k) & atoms & SPME & CUDA graph & 24,000 & 7,155.7 $\pm$ 39.6 & 618.3 & 1.10$\times$ & $56^3$, 2.9203 & $7.46 \times 10^{-4}$ \\
+\end{longtable}
+\endgroup
+
+\section{Regression Sensitivity Analysis}\label{sec:si_mut}
+
+To assess the sensitivity of the differential and runtime-guard test suites to subtle implementation regressions, 34 single-site code perturbations spanning all eight core subsystems (periodic boundary wrapping, neighbor-list margin/overflow/coordinate-budget guards, Lennard-Jones cutoff and force kernels, Velocity-Verlet integration, AMBER 1--4 scaling, direct Ewald electrostatics, SPME B-spline/Hermite/spread/gather kernels, and a 1-ULP downward shift in the certified rational bound wrapper) were evaluated in isolated processes.
+All 34 perturbations were detected by the validation suite within 52.6~s total wall time (Figure~\ref{fig:si_mut}).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/fig5_mutation_audit.pdf}
+  \caption{Per-perturbation detection time across 34 targeted single-site code defects spanning all eight core engine subsystems; every perturbation is detected by the differential and runtime-guard test suites.}\label{fig:si_mut}
+\end{figure}
+
+\clearpage
+\section{Direct-Ewald SPC/E Validation and Computational Details}\label{sec:si_ewald}
+
+Complementing the $N_{\mathrm{mol}}=750$ GPU SPME liquid water ensemble reported in the main text, Table~\ref{tab:si_ewald} summarizes a companion $K=5$-seed $N_{\mathrm{mol}}=256$ direct-Ewald flexible SPC/E validation (20~ps NVT equilibration followed by 80~ps NVE production at 300~K, $\Delta t = 1$~fs, $r_c = 0.9$~nm, tolerance $5 \times 10^{-4}$) comparing \atoms\ (single-precision, BAOAB equilibration) against OpenMM~8.6.1 CUDA (mixed precision, deterministic forces enabled).
+
+\begin{table}[htbp]
+\centering
+\caption{Direct-Ewald flexible SPC/E water statistical MD validation ($N_{\mathrm{mol}}=256$, $K=5$ independent seeds, 80~ps NVE production per seed, 95\% $t$-CI).}\label{tab:si_ewald}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Observable & \atoms\ Ewald (binary32) & OpenMM CUDA Ewald & Welch $p$ / Diff. \\
+\midrule
+First peak $r_1$ (nm) & 0.2725 & 0.2725 & $\Delta = 0.0000$~nm \\
+Peak height $g_{\mathrm{OO}}(r_1)$ & $3.273 \pm 0.045$ & $3.282 \pm 0.082$ & $p = 0.796$ \\
+Self-diffusion $D$ ($10^{-5}~\mathrm{cm^2/s}$) & $1.787 \pm 0.199$ & $1.745 \pm 0.196$ & $t = 0.412$, $p = 0.691$ \\
+Mean NVE temperature (K) & 299.2 & 299.0 & --- \\
+Mean NVE $|\Delta E/E_0|$ & $5.77 \times 10^{-4}$ & $3.38 \times 10^{-4}$ & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Hardware and Software Environment.}
+All simulations and benchmarks were executed on a single idle NVIDIA GeForce RTX 3090 GPU (24~GiB, compute capability 8.6, CUDA driver 580.178.04) running Python~3.13.13, NVIDIA Warp~1.19.0, OpenMM~8.6.1, Lean~4~v4.36.0, \code{mathlib4} (commit~\code{fc4f59e5}), and \code{FloatLib}~v4.1.0 (commit~\code{d24844f}).
+
+\end{document}
