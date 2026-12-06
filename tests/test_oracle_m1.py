@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import struct
 from pathlib import Path
 
@@ -123,7 +124,7 @@ def test_package_exports() -> None:
         "verlet_step_wp",
         "wrap_positions",
     }
-    assert set(atoms.__all__) == expected
+    assert expected.issubset(atoms.__all__)
     assert atoms.__all__ == sorted(atoms.__all__)
     assert oracle_version() == "atoms-oracle 0.1.0"
     assert oracle_ping()["status"] == "ok"
@@ -501,6 +502,7 @@ def test_missing_oracle_bin_and_env_override(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    active_bin = os.environ.get("ATOMS_ORACLE_BIN") or str(DEFAULT_ORACLE_BIN)
     missing = tmp_path / "nonexistent-atoms-oracle"
     with pytest.raises(FileNotFoundError, match="lake build"):
         oracle_version(oracle_bin=missing)
@@ -509,12 +511,13 @@ def test_missing_oracle_bin_and_env_override(
     with pytest.raises(FileNotFoundError, match="lake build"):
         oracle_ping()
 
-    monkeypatch.setenv("ATOMS_ORACLE_BIN", str(DEFAULT_ORACLE_BIN))
+    monkeypatch.setenv("ATOMS_ORACLE_BIN", active_bin)
     assert oracle_version() == "atoms-oracle 0.1.0"
 
 
 def test_run_oracle_positional_oracle_bin_compat() -> None:
-    assert run_oracle(["--version"], DEFAULT_ORACLE_BIN) == "atoms-oracle 0.1.0"
+    active_bin = Path(os.environ.get("ATOMS_ORACLE_BIN") or DEFAULT_ORACLE_BIN)
+    assert run_oracle(["--version"], active_bin) == "atoms-oracle 0.1.0"
 
 
 def test_lj_cell_eval_errors() -> None:

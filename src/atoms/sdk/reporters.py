@@ -63,6 +63,10 @@ class SimulationState:
     image_flags: np.ndarray | None = None
 
     @property
+    def n_atoms(self) -> int:
+        return int(self.positions.shape[0])
+
+    @property
     def unwrapped_positions(self) -> np.ndarray:
         """Continuous unwrapped atomic positions `(N, 3)` in nm (`positions + image_flags * box`)."""
         if self.image_flags is not None and self.box is not None:
@@ -72,6 +76,14 @@ class SimulationState:
                 + self.image_flags.astype(np.float64) * box_arr
             )
         return self.positions
+
+    def __repr__(self) -> str:
+        e_pot = f"{self.potential_energy:.2f}" if self.potential_energy is not None else "None"
+        return (
+            f"SimulationState(step={self.step}, time_ps={self.time_ps:.4f}, "
+            f"n_atoms={self.n_atoms}, T={self.temperature_k:.2f} K, "
+            f"E_pot={e_pot}, E_kin={self.kinetic_energy:.2f} kJ/mol)"
+        )
 
 
 @dataclass
@@ -93,6 +105,9 @@ class Trajectory:
     @property
     def n_frames(self) -> int:
         return int(self.positions.shape[0])
+
+    def __len__(self) -> int:
+        return self.n_frames
 
     @property
     def n_atoms(self) -> int:
@@ -280,6 +295,9 @@ class StateLogger:
     ) -> None:
         self.close()
 
+    def __repr__(self) -> str:
+        return f"StateLogger(interval={self.interval})"
+
 
 class TrajectoryReporter:
     """In-memory and optional `.xyz`/`.pdb`/`.npz` trajectory recorder."""
@@ -350,6 +368,20 @@ class TrajectoryReporter:
     @property
     def elements(self) -> tuple[str, ...] | None:
         return self._elements if self._elements is not None else self._resolved_elements
+
+    @property
+    def temperatures_k(self) -> list[float]:
+        return self.temperatures
+
+    def __len__(self) -> int:
+        return self.frame_count
+
+    def __repr__(self) -> str:
+        path_s = repr(str(self.path)) if self.path is not None else "None"
+        return (
+            f"TrajectoryReporter(interval={self.interval}, frames={self.frame_count}, "
+            f"path={path_s}, in_memory={self.in_memory})"
+        )
 
     def report(self, state: SimulationState) -> None:
         pos_copy = np.array(state.positions, copy=True)
@@ -592,6 +624,10 @@ class CallbackReporter:
         tb: TracebackType | None,
     ) -> None:
         self.close()
+
+    def __repr__(self) -> str:
+        fn_name = getattr(self.fn, "__name__", type(self.fn).__name__)
+        return f"CallbackReporter(interval={self.interval}, fn={fn_name})"
 
 
 __all__ = [

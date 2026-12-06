@@ -78,11 +78,6 @@ from atoms.sdk.systems import (
     _check_no_exact_overlaps,
     unwrap_water_molecules,
 )
-
-CustomForceFn = Callable[
-    [np.ndarray, tuple[float, float, float] | None],
-    tuple[float, np.ndarray],
-]
 from atoms.spme import (
     SPCE_EPS_O_KJ_MOL,
     SPCE_K_ANGLE,
@@ -98,6 +93,11 @@ from atoms.spme import (
     spme_energy_forces_wp,
     spme_forces_autodiff,
 )
+
+CustomForceFn = Callable[
+    [np.ndarray, tuple[float, float, float] | None],
+    tuple[float, np.ndarray],
+]
 
 
 @wp.kernel(module="atoms_sdk_sim_ctr")
@@ -685,7 +685,7 @@ class Simulation:
         integrator: VerletIntegrator | LangevinIntegrator | None = None,
         *,
         precision: DTypeLike = "float32",
-        device: str = "cuda:0",
+        device: str = "auto",
         use_cuda_graph: bool = True,
         custom_forces: Sequence[CustomForceFn] = (),
     ) -> None:
@@ -731,7 +731,11 @@ class Simulation:
 
         wp.init()
         np_dtype, scalar_t, vec_t, suffix = resolve_dtype(precision)
-        dev_obj = wp.get_device(device)
+        if isinstance(device, str) and device.strip().lower() == "auto":
+            resolved_device: Any = "cuda:0" if wp.is_cuda_available() else "cpu"
+        else:
+            resolved_device = device
+        dev_obj = wp.get_device(resolved_device)
         dev = str(dev_obj)
 
         self.system = system
@@ -1202,6 +1206,14 @@ class Simulation:
     ) -> None:
         self.close()
 
+    def __repr__(self) -> str:
+        sys_s = f"{type(self.system).__name__}(n_atoms={self._n_atoms})"
+        closed_s = ", closed=True" if self._closed else ""
+        return (
+            f"Simulation({sys_s}, {self.integrator!r}, precision={self.precision!r}, "
+            f"device={self.device!r}, step={self.step_count}{closed_s})"
+        )
+
     # ------------------------------------------------------------------
     # State properties & setters
     # ------------------------------------------------------------------
@@ -1453,13 +1465,27 @@ class Simulation:
             return 3 * self._n_atoms - 3
         return 3 * self._n_atoms
 
+    @property
+    def kinetic_energy(self) -> float:
+        """Instantaneous kinetic energy in kJ/mol without recomputing potential energy."""
+        self._check_open()
+        vel_f64 = self._vel_wp.numpy().astype(np.float64, copy=False)
+        return 0.5 * float(np.sum(self._masses_f64[:, None] * (vel_f64 * vel_f64)))
+
+    @property
+    def temperature_k(self) -> float:
+        """Instantaneous kinetic temperature in K without recomputing potential energy."""
+        ke = self.kinetic_energy
+        dof = self._temperature_dof()
+        return (2.0 * ke) / (dof * KB_KJ_MOL_K) if dof > 0 else 0.0
+
     def set_velocities_to_temperature(
         self,
         temp_k: float,
         *,
         seed: int = 0,
         remove_com: bool = True,
-    ) -> np.ndarray:
+    ) -> None:
         """Assign Maxwell-Boltzmann velocities rescaled to exact temperature `temp_k` (K)."""
         self._check_open()
         t_val = _validate_nonneg_float(temp_k, "temp_k")
@@ -1474,7 +1500,7 @@ class Simulation:
             vel = np.zeros((self._n_atoms, 3), dtype=np.float64)
             self.set_velocities(vel)
             self._com_removed = com_removed
-            return self.velocities
+            return
 
         rng = np.random.default_rng(seed_i)
         sigma_v = np.sqrt(KB_KJ_MOL_K * t_val / self._masses_f64)[:, None]
@@ -1492,7 +1518,6 @@ class Simulation:
 
         self.set_velocities(vel)
         self._com_removed = com_removed
-        return self.velocities
 
     # ------------------------------------------------------------------
     # Force & energy evaluation
@@ -2646,13 +2671,18 @@ class Simulation:
         self,
         n_steps: int,
         *,
-        reporters: Sequence[Reporter] = (),
+        reporters: Reporter | Sequence[Reporter] = (),
     ) -> SimulationState:
         """Advance `n_steps` integration steps, invoking reporters at `step % interval == 0`."""
         self._check_open()
         steps_total = _validate_nonneg_int(n_steps, "n_steps")
 
-        active_reporters = tuple(reporters)
+        if isinstance(reporters, Reporter) or (
+            callable(getattr(reporters, "report", None)) and hasattr(reporters, "interval")
+        ):
+            active_reporters: tuple[Any, ...] = (reporters,)
+        else:
+            active_reporters = tuple(reporters)
         for rep in active_reporters:
             interval = getattr(rep, "interval", None)
             if isinstance(interval, (bool, np.bool_)) or not isinstance(interval, int) or interval < 1:

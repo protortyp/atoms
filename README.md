@@ -37,12 +37,11 @@ import atoms
 system = atoms.LJSystem.argon(n_side=6)  # 864 atoms, FCC liquid density
 integrator = atoms.VerletIntegrator(dt=0.002)
 
-with atoms.Simulation(system, integrator, precision="float32", device="cuda:0") as sim:
-    sim.minimize(max_iter=100)
+with atoms.Simulation(system, integrator, precision="float32") as sim:
     sim.set_velocities_to_temperature(94.4, seed=42)
-    sim.step(2000, reporters=[atoms.StateLogger(interval=500)])
+    sim.step(2000, reporters=atoms.StateLogger(interval=500))
 
-    print(sim.certify().summary())
+    print(sim.certify())
     print(f"Pressure = {sim.pressure_bar():.1f} bar")
 ```
 
@@ -54,7 +53,7 @@ import atoms
 water = atoms.WaterSystem.spce(n_side=8, density_g_cm3=0.997)  # 512 flexible SPC/E waters
 nvt = atoms.LangevinIntegrator(dt=0.0005, temperature=300.0, friction=1.0, seed=7)
 
-with atoms.Simulation(water, nvt, precision="float32", device="cuda:0") as sim:
+with atoms.Simulation(water, nvt, precision="float32") as sim:
     sim.minimize(max_iter=100, tol=50.0)
     sim.set_velocities_to_temperature(300.0, seed=7)
     sim.step(1000)  # 0.5 ps NVT equilibration
@@ -63,7 +62,7 @@ with atoms.Simulation(water, nvt, precision="float32", device="cuda:0") as sim:
     sim.set_integrator(atoms.VerletIntegrator(dt=0.0005), reset_clock=True)
     traj = atoms.TrajectoryReporter(interval=250)
     sim.step(1000, reporters=[atoms.StateLogger(interval=250), traj])
-    print(sim.certify().summary())
+    print(sim.certify())
 ```
 
 ### 3. AMBER Force Field, Reverse-Mode Autodiff & OpenMM Interop
@@ -75,15 +74,15 @@ import atoms
 ala2 = atoms.MolecularSystem.alanine_dipeptide()  # or MolecularSystem.from_openmm(omm_sys, pos)
 nvt = atoms.LangevinIntegrator(dt=0.001, temperature=300.0, friction=1.0, seed=123)
 
-with atoms.Simulation(ala2, nvt, precision="float64", device="cuda:0") as sim:
+with atoms.Simulation(ala2, nvt, precision="float64") as sim:
     energy, f_ana = sim.energy_and_forces()
     f_ad = sim.forces_autodiff()
     print(f"U = {energy:.2f} kJ/mol, max |F_ana - F_ad| = {np.max(np.abs(f_ana - f_ad)):.2e}")
 
     traj = atoms.TrajectoryReporter(interval=100, save_forces=True)
-    sim.step(1000, reporters=[traj])
-    batch = ala2.evaluate_batch(traj.to_trajectory().positions, precision="float32", device="cuda:0")
-    print(f"Evaluated {len(batch.energies)} conformations on GPU")
+    sim.step(1000, reporters=traj)
+    batch = ala2.evaluate_batch(traj.to_trajectory().positions, precision="float32")
+    print(f"Evaluated {len(batch.energies)} conformations ({batch})")
 ```
 
 ### 4. Certified Numerical Error Bounds
@@ -94,12 +93,12 @@ import atoms
 
 # Certified IEEE-754 neighbor-list rounding margin (nm)
 nl_cert = atoms.certify_neighbor_list(box=(3.0, 3.0, 3.0), rc=0.9, r_skin=0.1, dtype=np.float32)
-print(nl_cert.summary())
+print(nl_cert)
 
 # Certified Ewald real + reciprocal truncation parameters (|U_tail| <= tol kJ/mol)
 charges = np.array([-0.8476, 0.4238, 0.4238] * 256)
 ew_cert = atoms.certify_ewald(box=(2.5, 2.5, 2.5), rc=0.9, tol=5e-4, charges=charges)
-print(ew_cert.summary())
+print(ew_cert)
 ```
 
 ## Verification & Reproducing Paper Results

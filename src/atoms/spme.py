@@ -468,6 +468,12 @@ class SPMEResult:
     terms: dict[str, float]
     forces: np.ndarray
 
+    def __repr__(self) -> str:
+        return (
+            f"SPMEResult(energy={self.energy:.6g}, terms={list(self.terms)}, "
+            f"forces=array(shape={self.forces.shape}, dtype={self.forces.dtype}))"
+        )
+
 
 @dataclass(frozen=True)
 class SPMEKernels:

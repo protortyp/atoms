@@ -46,6 +46,12 @@ class LJResult:
     def total_energy(self) -> float:
         return self.energy + self.lrc
 
+    def __repr__(self) -> str:
+        return (
+            f"LJResult(energy={self.energy:.6g}, lrc={self.lrc:.6g}, "
+            f"forces=array(shape={self.forces.shape}, dtype={self.forces.dtype}))"
+        )
+
 
 def _validate_lj_params(
     epsilon: float,

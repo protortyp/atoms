@@ -52,6 +52,10 @@ DEFAULT_TCB_BOUNDARY = (
     "MD trajectories or ensemble observables."
 )
 
+_CONCISE_UNVERIFIED_TCB = (
+    "Warp AST lowering, cuFFT, CUB, NVRTC, ptxas, CUDA drivers, GPU hardware, long-term chaotic MD"
+)
+
 
 def _normalize_box(box: BoxLike | float) -> tuple[float, float, float]:
     if isinstance(box, (bool, np.bool_)):
@@ -158,10 +162,32 @@ def _to_json_native(value: Any) -> Any:
     return value
 
 
+def _format_box(box: tuple[float, float, float]) -> str:
+    return f"({box[0]:.3f}, {box[1]:.3f}, {box[2]:.3f}) nm"
+
+
 def _format_caveats(caveats: tuple[str, ...]) -> list[str]:
     if not caveats:
         return []
     return ["  caveats:", *(f"    - {item}" for item in caveats)]
+
+
+def _format_spme_info_brief(info: dict[str, Any]) -> str:
+    parts: list[str] = []
+    if "alpha" in info:
+        parts.append(f"alpha={float(info['alpha']):.6g}")
+    if "grid" in info:
+        parts.append(f"grid={tuple(info['grid'])}")
+    if "order" in info:
+        parts.append(f"order={int(info['order'])}")
+    if "rc" in info:
+        parts.append(f"rc={float(info['rc']):g}")
+    if "lean_theorem" in info:
+        parts.append(f"theorem={info['lean_theorem']}")
+    detail = ", ".join(parts)
+    if detail:
+        return f"  SPMEInfo [EXACT-R / EMPIRICAL MESH]: {detail}"
+    return "  SPMEInfo [EXACT-R / EMPIRICAL MESH]"
 
 
 def _format_spme_info(info: dict[str, Any]) -> str:
@@ -190,6 +216,22 @@ def _format_spme_info(info: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _format_ewald_info_brief(info: dict[str, Any]) -> str:
+    parts: list[str] = []
+    if "alpha" in info:
+        parts.append(f"alpha={float(info['alpha']):.6g}")
+    if "kmax" in info:
+        parts.append(f"kmax={tuple(info['kmax'])}")
+    if "rc" in info:
+        parts.append(f"rc={float(info['rc']):g}")
+    if "tol" in info:
+        parts.append(f"tol={float(info['tol']):.2e}")
+    detail = ", ".join(parts)
+    if detail:
+        return f"  EwaldInfo [HEURISTIC / UNCERTIFIED]: {detail}"
+    return "  EwaldInfo [HEURISTIC / UNCERTIFIED]"
+
+
 def _format_ewald_info(info: dict[str, Any]) -> str:
     lines = ["EwaldInfo [HEURISTIC / UNCERTIFIED]"]
     param_parts: list[str] = []
@@ -206,6 +248,33 @@ def _format_ewald_info(info: dict[str, Any]) -> str:
     if "note" in info:
         lines.append(f"  note: {info['note']}")
     return "\n".join(lines)
+
+
+def _format_provenance_brief(prov: dict[str, Any]) -> str:
+    segments: list[str] = []
+    if "atoms_version" in prov:
+        segments.append(f"atoms {prov['atoms_version']}")
+    sys_kind = prov.get("system_kind")
+    exec_method = prov.get("execution_method")
+    if sys_kind is not None and exec_method is not None:
+        segments.append(f"{sys_kind} ({exec_method})")
+    elif sys_kind is not None:
+        segments.append(str(sys_kind))
+    elif exec_method is not None:
+        segments.append(str(exec_method))
+    prec = prov.get("precision")
+    dev = prov.get("device")
+    if prec is not None and dev is not None:
+        segments.append(f"{prec} on {dev}")
+    elif prec is not None:
+        segments.append(str(prec))
+    elif dev is not None:
+        segments.append(str(dev))
+    if "step_count" in prov:
+        segments.append(f"step={prov['step_count']}")
+    if not segments:
+        segments = [f"{k}={v}" for k, v in prov.items()]
+    return "Provenance: " + " | ".join(segments)
 
 
 def _format_provenance(prov: dict[str, Any]) -> str:
@@ -275,9 +344,27 @@ class NeighborListCertificate:
         ):
             object.__setattr__(self, "valid", False)
 
-    def summary(self) -> str:
+    def summary(self, verbose: bool = False) -> str:
         status = "VALID" if self.valid else "INVALID"
         mode = "3x3x3 cell grid" if self.uses_cell_grid else "direct/tiled screening"
+        box_s = _format_box(self.box)
+        if not verbose:
+            runtime_s = f"overflow={self.overflow_count}"
+            if self.oh_overflow is not None:
+                runtime_s += f", oh_overflow={self.oh_overflow}"
+            lines = [
+                f"NeighborListCertificate [{status}] ({self.dtype}, {mode})",
+                (
+                    f"  box={box_s}, rc={self.rc:g}, r_skin={self.r_skin:.4g}, "
+                    f"delta_round={self.delta_round:.2e} (margin={self.margin_remaining:.4g}), "
+                    f"{runtime_s}"
+                ),
+                f"  theorem: {self.lean_theorem}",
+            ]
+            if not self.valid:
+                lines.extend(_format_caveats(self.caveats))
+            return "\n".join(lines)
+
         runtime_line = (
             f"  runtime: overflow_count={self.overflow_count}, oh_overflow={self.oh_overflow}"
             if self.oh_overflow is not None
@@ -287,7 +374,7 @@ class NeighborListCertificate:
             f"NeighborListCertificate [{status}]",
             f"  dtype: {self.dtype}",
             f"  mode: {mode}",
-            f"  box: {self.box}",
+            f"  box: {box_s}",
             (
                 f"  cutoffs: rc={self.rc:g}, r_skin={self.r_skin:g}, "
                 f"max_abs_coord={self.max_abs_coord:g}"
@@ -301,6 +388,15 @@ class NeighborListCertificate:
             *_format_caveats(self.caveats),
         ]
         return "\n".join(lines)
+
+    def __str__(self) -> str:
+        return self.summary()
+
+    def __repr__(self) -> str:
+        return (
+            f"NeighborListCertificate(valid={self.valid}, dtype={self.dtype!r}, "
+            f"delta_round={self.delta_round:.2e}, r_skin={self.r_skin:.4g})"
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return _to_json_native(
@@ -360,12 +456,27 @@ class EwaldCertificate:
         if self.valid and not (box_ok and bounds_ok):
             object.__setattr__(self, "valid", False)
 
-    def summary(self) -> str:
+    def summary(self, verbose: bool = False) -> str:
         status = "VALID" if self.valid else "INVALID"
+        box_s = _format_box(self.box)
+        if not verbose:
+            cmp_op = "<=" if self.total_bound <= self.tol else ">"
+            lines = [
+                f"EwaldCertificate [{status}] ({self.source})",
+                (
+                    f"  box={box_s}, rc={self.rc:g}, alpha={self.alpha:.6g}, kmax={self.kmax}, "
+                    f"total_bound={self.total_bound:.2e} {cmp_op} tol={self.tol:.2e}"
+                ),
+                f"  theorem: {self.lean_theorem}",
+            ]
+            if not self.valid:
+                lines.extend(_format_caveats(self.caveats))
+            return "\n".join(lines)
+
         lines = [
             f"EwaldCertificate [{status}]",
             f"  source: {self.source}",
-            f"  box: {self.box}, rc={self.rc:g}, tol={self.tol:.6e}",
+            f"  box: {box_s}, rc={self.rc:g}, tol={self.tol:.6e}",
             f"  params: alpha={self.alpha:.8g}, kmax={self.kmax}",
             (
                 f"  bounds: real={self.real_bound:.6e}, recip={self.recip_bound:.6e}, "
@@ -375,6 +486,15 @@ class EwaldCertificate:
             *_format_caveats(self.caveats),
         ]
         return "\n".join(lines)
+
+    def __str__(self) -> str:
+        return self.summary()
+
+    def __repr__(self) -> str:
+        return (
+            f"EwaldCertificate(valid={self.valid}, alpha={self.alpha:.4f}, "
+            f"kmax={self.kmax}, total_bound={self.total_bound:.2e})"
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return _to_json_native(
@@ -437,8 +557,22 @@ class LJForceErrorCertificate:
         if self.certified and not (n_nb_ok and domain_ok and bounds_ok):
             object.__setattr__(self, "certified", False)
 
-    def summary(self) -> str:
+    def summary(self, verbose: bool = False) -> str:
         status = "CERTIFIED" if self.certified else "UNCERTIFIED"
+        if not verbose:
+            lines = [
+                f"LJForceErrorCertificate [{status}] ({self.fmt}, n_neighbors={self.n_neighbors})",
+                (
+                    f"  r in [{self.r_min:g}, {self.r_max:g}], "
+                    f"pair={self.pair_bound:.2e}, multi={self.multi_bound:.2e}, "
+                    f"f_max={self.f_max:.2e}"
+                ),
+                f"  theorem: {self.lean_theorem}",
+            ]
+            if not self.certified:
+                lines.extend(_format_caveats(self.caveats))
+            return "\n".join(lines)
+
         lines = [
             f"LJForceErrorCertificate [{status}]",
             (
@@ -457,6 +591,15 @@ class LJForceErrorCertificate:
             *_format_caveats(self.caveats),
         ]
         return "\n".join(lines)
+
+    def __str__(self) -> str:
+        return self.summary()
+
+    def __repr__(self) -> str:
+        return (
+            f"LJForceErrorCertificate(certified={self.certified}, fmt={self.fmt!r}, "
+            f"multi_bound={self.multi_bound:.2e}, n_neighbors={self.n_neighbors})"
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return _to_json_native(
@@ -511,21 +654,89 @@ class CertificateReport:
             and (self.lj_force is None or self.lj_force.certified)
         )
 
-    def summary(self) -> str:
+    def _status(self) -> str:
         if not self.has_certificates:
             if self.spme_info is not None:
-                status = "NO FORMAL CERTIFICATES — SPME INFO ONLY"
-            elif self.ewald_info is not None:
-                status = "NO FORMAL CERTIFICATES — HEURISTIC EWALD ONLY"
-            else:
-                status = "NO CERTIFICATES"
-        elif self.all_valid:
+                return "NO FORMAL CERTIFICATES — SPME INFO ONLY"
+            if self.ewald_info is not None:
+                return "NO FORMAL CERTIFICATES — HEURISTIC EWALD ONLY"
+            return "NO CERTIFICATES"
+        if self.all_valid:
             if self.custom_forces_count > 0:
-                status = f"ALL VALID — {self.custom_forces_count} UNVERIFIED CUSTOM FORCE(S)"
+                return f"ALL VALID — {self.custom_forces_count} UNVERIFIED CUSTOM FORCE(S)"
+            return "ALL VALID"
+        return "INVALID"
+
+    def summary(self, verbose: bool = False) -> str:
+        status = self._status()
+        if not verbose:
+            lines: list[str] = [f"CertificateReport [{status}]"]
+            if (
+                not self.has_certificates
+                and self.spme_info is None
+                and self.ewald_info is None
+            ):
+                lines.append("  No certificates attached.")
             else:
-                status = "ALL VALID"
-        else:
-            status = "INVALID"
+                if self.neighbor_list is not None:
+                    nl = self.neighbor_list
+                    nl_status = "VALID" if nl.valid else "INVALID"
+                    cmp_op = "<" if nl.delta_round < nl.r_skin else ">="
+                    ov = f"overflow={nl.overflow_count}"
+                    if nl.oh_overflow is not None:
+                        ov += f", oh_overflow={nl.oh_overflow}"
+                    lines.append(
+                        f"  NeighborList [{nl_status}]: {nl.dtype}, box={_format_box(nl.box)}, "
+                        f"delta_round={nl.delta_round:.2e} {cmp_op} r_skin={nl.r_skin:.4g}, {ov}"
+                    )
+                    if not nl.valid and nl.caveats:
+                        fail_msgs = [
+                            c for c in nl.caveats if c.startswith("Fail-closed invalid")
+                        ] or [nl.caveats[0]]
+                        for msg in fail_msgs:
+                            lines.append(f"    ! {msg}")
+                if self.ewald is not None:
+                    ew = self.ewald
+                    ew_status = "VALID" if ew.valid else "INVALID"
+                    cmp_op = "<=" if ew.total_bound <= ew.tol else ">"
+                    lines.append(
+                        f"  Ewald [{ew_status}]: alpha={ew.alpha:.6g}, kmax={ew.kmax}, "
+                        f"bound={ew.total_bound:.2e} {cmp_op} tol={ew.tol:.2e} ({ew.source})"
+                    )
+                    if not ew.valid and ew.caveats:
+                        lines.append(f"    ! {ew.caveats[0]}")
+                if self.lj_force is not None:
+                    lj = self.lj_force
+                    lj_status = "CERTIFIED" if lj.certified else "UNCERTIFIED"
+                    lines.append(
+                        f"  LJForce [{lj_status}]: {lj.fmt}, n_neighbors={lj.n_neighbors}, "
+                        f"pair={lj.pair_bound:.2e}, multi={lj.multi_bound:.2e}"
+                    )
+                    if not lj.certified and lj.caveats:
+                        lines.append(f"    ! {lj.caveats[0]}")
+                if self.spme_info is not None:
+                    lines.append(_format_spme_info_brief(self.spme_info))
+                if self.ewald_info is not None:
+                    lines.append(_format_ewald_info_brief(self.ewald_info))
+            if self.custom_forces_count > 0:
+                lines.append(
+                    f"  Custom forces: {self.custom_forces_count} callback(s) "
+                    "(outside Lean's verified boundary)"
+                )
+            if self.provenance is not None:
+                lines.append(_format_provenance_brief(self.provenance))
+            tcb_line = (
+                _CONCISE_UNVERIFIED_TCB
+                if self.tcb_boundary == DEFAULT_TCB_BOUNDARY
+                else self.tcb_boundary
+            )
+            lines.append(f"Unverified TCB: {tcb_line}")
+            lines.append(
+                "Details: call .summary(verbose=True) for Lean theorems, caveats, "
+                "and full TCB boundary"
+            )
+            return "\n".join(lines)
+
         sections: list[str] = [f"CertificateReport [{status}]"]
         attached = [
             cert
@@ -535,7 +746,7 @@ class CertificateReport:
         if not attached and self.spme_info is None and self.ewald_info is None:
             sections.append("No certificates attached.")
         else:
-            sections.extend(cert.summary() for cert in attached)
+            sections.extend(cert.summary(verbose=True) for cert in attached)
             if self.spme_info is not None:
                 sections.append(_format_spme_info(self.spme_info))
             if self.ewald_info is not None:
@@ -549,6 +760,22 @@ class CertificateReport:
             sections.append(_format_provenance(self.provenance))
         sections.append(f"TCB Boundary:\n  {self.tcb_boundary}")
         return "\n\n".join(sections)
+
+    def __str__(self) -> str:
+        return self.summary()
+
+    def __repr__(self) -> str:
+        certs: list[str] = []
+        if self.neighbor_list is not None:
+            certs.append("neighbor_list")
+        if self.ewald is not None:
+            certs.append("ewald")
+        if self.lj_force is not None:
+            certs.append("lj_force")
+        step_part = ""
+        if self.provenance is not None and "step_count" in self.provenance:
+            step_part = f", step={self.provenance['step_count']}"
+        return f"CertificateReport(status={self._status()!r}, certs={certs!r}{step_part})"
 
     def to_dict(self) -> dict[str, Any]:
         return _to_json_native(

@@ -1,4 +1,34 @@
-"""Formally verified molecular dynamics with Lean 4 and NVIDIA Warp."""
+"""Formally verified molecular dynamics with Lean 4 and NVIDIA Warp.
+
+High-level SDK:
+    Systems:      ``LJSystem``, ``WaterSystem``, ``MolecularSystem``
+    Integrators:  ``VerletIntegrator``, ``LangevinIntegrator``
+    Engine:       ``Simulation`` (GPU-resident stepping, minimization, autodiff, checkpoints)
+    Reporters:    ``StateLogger``, ``TrajectoryReporter``, ``CallbackReporter``
+    Certificates: ``certify_neighbor_list``, ``certify_ewald``, ``certify_lj_force``,
+                  ``Simulation.certify()``
+
+Low-level APIs:
+    ``verlet_step``, ``choose_ewald_params``, ``lj_eval``, ``lj_fp_bound``, and other
+    oracle helpers invoke the Lean 4 ``atoms-oracle`` binary, whereas ``verlet_step_warp``,
+    ``choose_ewald_params_warp``, and ``*_wp`` functions run directly in NVIDIA Warp.
+
+Set ``ATOMS_VERBOSE=1`` before importing ``atoms`` to keep NVIDIA Warp info logging enabled.
+"""
+
+import os as _os
+from importlib import metadata as _importlib_metadata
+
+import warp as _wp
+
+# Silence NVIDIA Warp startup/module-load INFO banners by default unless ATOMS_VERBOSE is set,
+# without overriding a custom log level already configured by the user.
+if _os.environ.get("ATOMS_VERBOSE", "").strip().lower() not in ("1", "true", "yes"):
+    if hasattr(_wp.config, "log_level"):
+        if getattr(_wp.config, "log_level", None) == getattr(_wp, "LOG_INFO", 20):
+            _wp.config.log_level = getattr(_wp, "LOG_WARNING", 30)
+    elif hasattr(_wp.config, "quiet"):
+        _wp.config.quiet = True
 
 from atoms.ewald import (
     CertifiedEwaldParams,
@@ -231,4 +261,13 @@ __all__ = [  # noqa: RUF022
     "write_pdb",
     "write_xyz",
 ]
-__version__ = "1.0.0"
+def _resolve_version() -> str:
+    for dist_name in ("atoms-md", "atoms"):
+        try:
+            return _importlib_metadata.version(dist_name)
+        except _importlib_metadata.PackageNotFoundError:
+            continue
+    return "1.0.1"
+
+
+__version__ = _resolve_version()

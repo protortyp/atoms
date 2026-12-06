@@ -9,7 +9,7 @@ def main() -> None:
     water = atoms.WaterSystem.spce(n_side=8, density_g_cm3=0.997, seed=0)  # 512 waters (1,536 atoms)
     nvt = atoms.LangevinIntegrator(dt=0.0005, temperature=300.0, friction=2.0, seed=7)
 
-    with atoms.Simulation(water, nvt, precision="float32", device="cuda:0") as sim:
+    with atoms.Simulation(water, nvt, precision="float32") as sim:
         min_info = sim.minimize(max_iter=100, tol=50.0)
         print(
             f"Minimized in {min_info['iterations']} steps "
@@ -20,7 +20,7 @@ def main() -> None:
         # Stage 1: NVT thermalization at 300 K (flexible SPC/E recommends dt <= 0.0005 ps).
         sim.set_velocities_to_temperature(300.0, seed=7)
         print("\n--- NVT equilibration (300 K) ---")
-        sim.step(2000, reporters=[atoms.StateLogger(interval=500)])
+        sim.step(2000, reporters=atoms.StateLogger(interval=500))
 
         # Stage 2: GPU-resident handoff to symplectic NVE production.
         sim.set_integrator(atoms.VerletIntegrator(dt=0.0005), reset_clock=True)
@@ -30,12 +30,13 @@ def main() -> None:
 
         diag = sim.diagnostics()
         print(
-            f"\nCollected {len(traj.positions)} frames | "
+            f"\nCollected {len(traj)} frames | "
             f"kernel={diag['ns_per_day']:.1f} ns/day | "
             f"wall={diag['wall_ns_per_day']:.1f} ns/day | "
             f"rebuilds={diag['rebuild_count']} | oh_overflow={diag['oh_overflow']}"
         )
-        print("\n" + sim.certify().summary())
+        print()
+        print(sim.certify())
 
 
 if __name__ == "__main__":

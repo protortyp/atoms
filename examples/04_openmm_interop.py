@@ -55,14 +55,14 @@ def main() -> None:
     # Convert to atoms.MolecularSystem in 1 line
     sys_atoms = atoms.MolecularSystem.from_openmm(omm_sys, positions, topology=top)
     with atoms.Simulation(
-        sys_atoms, atoms.VerletIntegrator(dt=0.0005), precision="float64", device="cuda:0"
+        sys_atoms, atoms.VerletIntegrator(dt=0.0005), precision="float64"
     ) as sim:
         e_atoms, f_atoms = sim.energy_and_forces()
         print(f"|E_atoms - E_openmm| = {abs(e_atoms - e_omm):.2e} kJ/mol")
         print(f"max |F_atoms - F_openmm| = {np.max(np.abs(f_atoms - f_omm)):.2e} kJ/(mol*nm)")
 
         sim.set_velocities_to_temperature(300.0, seed=0)
-        sim.step(1000, reporters=[atoms.StateLogger(interval=250)])
+        sim.step(1000, reporters=atoms.StateLogger(interval=250))
 
 
 if __name__ == "__main__":

@@ -42,6 +42,9 @@ class VerletResult:
     velocities: np.ndarray
     forces: np.ndarray
 
+    def __repr__(self) -> str:
+        return f"VerletResult(n_atoms={self.positions.shape[0]}, dtype={self.positions.dtype})"
+
 
 def _validate_masses_host(
     masses: float | Sequence[float] | np.ndarray,

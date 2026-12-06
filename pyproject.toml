@@ -1,6 +1,6 @@
 [project]
 name = "atoms-md"
-version = "1.0.0"
+version = "1.0.1"
 description = "GPU-accelerated molecular dynamics engine in NVIDIA Warp with machine-checked Lean 4 force-field specifications and certified numerical error bounds"
 readme = "README.md"
 license = { text = "MIT" }
