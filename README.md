@@ -2,7 +2,7 @@
 
 GPU-accelerated molecular dynamics engine in NVIDIA Warp paired with machine-checked Lean 4 force-field specifications, IEEE-754 floating-point and Ewald truncation bounds, and conditionally certified Verlet neighbor lists.
 
-[Paper (PDF)](https://protortyp.github.io/atoms/paper/main.pdf) · [Supporting Information (PDF)](https://protortyp.github.io/atoms/paper/suppinfo.pdf) · [Project Page](https://protortyp.github.io/atoms/) · [SDK Reference](docs/SDK.md) · MIT License
+[Paper (PDF)](https://protortyp.github.io/atoms/paper/main.pdf) · [Supporting Information (PDF)](https://protortyp.github.io/atoms/paper/suppinfo.pdf) · [Project Page](https://protortyp.github.io/atoms/) · [SDK Reference](docs/SDK.md) · [PyPI (`atoms-md`)](https://pypi.org/project/atoms-md/) · [Zenodo DOI](https://doi.org/10.5281/zenodo.24891921) · MIT License
 
 ## Installation
 
@@ -136,12 +136,14 @@ bash scripts/reproduce_paper.sh
 ## Citation
 
 ```bibtex
-@misc{engel2026atoms,
-  author       = {Engel, Christian},
-  title        = {atoms: Machine-Checked Force Fields, Numerical Error Certificates, and PTX-Audited GPU Molecular Dynamics},
-  year         = {2026},
-  howpublished = {\url{https://github.com/protortyp/atoms}},
-  url          = {https://protortyp.github.io/atoms/}
+@software{engel2026atoms,
+  author    = {Engel, Christian},
+  title     = {atoms: Machine-Checked Force Fields, Numerical Error Certificates, and PTX-Audited GPU Molecular Dynamics},
+  version   = {1.0.1},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24891921},
+  url       = {https://doi.org/10.5281/zenodo.24891921}
 }
 ```
 
