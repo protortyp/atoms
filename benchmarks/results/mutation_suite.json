@@ -1,0 +1,465 @@
+{
+  "baseline_passed": true,
+  "baseline_elapsed_s": 15.685438045067713,
+  "total": 34,
+  "killed": 34,
+  "survived": 0,
+  "kill_rate": 1.0,
+  "workers": 4,
+  "elapsed_s": 52.64242092799395,
+  "results": [
+    {
+      "mutant_id": "pbc_wrap_sign",
+      "module_file": "pbc.py",
+      "description": "Flip sign in wrap1d periodic folding (x + L*floor instead of x - L*floor).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 1.6108986788894981,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_wrap_positions_underflow_and_cell_clamping"
+      ]
+    },
+    {
+      "mutant_id": "pbc_min_image_f64_sign",
+      "module_file": "pbc.py",
+      "description": "Flip sign in f64 min_image1d correction (d + L*round instead of d - L*round).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.487564562121406,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_half_away_from_zero_sym_round_and_min_image_boundaries"
+      ]
+    },
+    {
+      "mutant_id": "pbc_min_image_f32_half",
+      "module_file": "pbc.py",
+      "description": "Scale min_image1d_inv periodic shift by 0.5.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.6386951128952205,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_lj_cell_list_n800_matches_oracle_f64_and_f32"
+      ]
+    },
+    {
+      "mutant_id": "pbc_sym_round_tie",
+      "module_file": "pbc.py",
+      "description": "Change half-away-from-zero tie breaking (>= 0.5) to strict (> 0.5).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 0.5993805259931833,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_half_away_from_zero_sym_round_and_min_image_boundaries"
+      ]
+    },
+    {
+      "mutant_id": "nl_omit_r_skin",
+      "module_file": "neighbor_list.py",
+      "description": "Drop Verlet skin buffer r_skin from candidate search radius (r_list = rc_f).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.9908555790316314,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_multistep_md_trajectory_matches_cell_list[True-float64-1e-12-1e-12]"
+      ]
+    },
+    {
+      "mutant_id": "nl_omit_half_disp_factor",
+      "module_file": "neighbor_list.py",
+      "description": "Omit 0.5 factor in max_disp Verlet reuse threshold.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 1.9531396368984133,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_cutoff_and_displacement_certificate_boundaries"
+      ]
+    },
+    {
+      "mutant_id": "nl_omit_delta_round_top2",
+      "module_file": "neighbor_list.py",
+      "description": "Omit delta_round rounding slack from top-2 displacement threshold.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 1.8135326898191124,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_cutoff_and_displacement_certificate_boundaries"
+      ]
+    },
+    {
+      "mutant_id": "nl_disable_overflow_rebuild",
+      "module_file": "neighbor_list.py",
+      "description": "Ignore overflow_flag during Verlet neighbor list construction.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.0601377070415765,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_forced_capacity_overflow_resizes_and_certifies_zero_overflow"
+      ]
+    },
+    {
+      "mutant_id": "nl_disp_drop_min_image",
+      "module_file": "neighbor_list.py",
+      "description": "Drop minimum-image PBC wrapping in displacement monitor kernel.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.0976830150466412,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_pbc_wrapping_crossings_cause_zero_false_rebuilds"
+      ]
+    },
+    {
+      "mutant_id": "lj_force_sign_flip",
+      "module_file": "lj.py",
+      "description": "Flip sign of LJ pair force coefficient.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.6991862170398235,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_lj_naive_matches_oracle"
+      ]
+    },
+    {
+      "mutant_id": "lj_shifted_offset_zero",
+      "module_file": "lj.py",
+      "description": "Zero out LJ cutoff potential shift offset.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.4218927409965545,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_lj_naive_matches_oracle"
+      ]
+    },
+    {
+      "mutant_id": "lj_naive_cutoff_strict_lt",
+      "module_file": "lj.py",
+      "description": "Change LJ inclusive cutoff r2 <= rc2 to strict r2 < rc2.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.329767191084102,
+      "tests_run": [
+        "tests/test_lj_warp.py::test_coincident_and_exact_cutoff_boundaries"
+      ]
+    },
+    {
+      "mutant_id": "lj_verlet_energy_double_count",
+      "module_file": "lj.py",
+      "description": "Omit 0.5 factor in Verlet LJ symmetric pair energy accumulation.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 5.012257362017408,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_verlet_nl_matches_oracle_and_brute_force"
+      ]
+    },
+    {
+      "mutant_id": "verlet_step1_array_half_omitted",
+      "module_file": "integrator.py",
+      "description": "Omit factor of 2 in step1_array half-step velocity kick.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.2632681000977755,
+      "tests_run": [
+        "tests/test_verlet_warp.py::test_verlet_single_step_matches_oracle"
+      ]
+    },
+    {
+      "mutant_id": "verlet_step2_array_half_omitted",
+      "module_file": "integrator.py",
+      "description": "Omit factor of 2 in step2_array half-step velocity kick.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.3112649789545685,
+      "tests_run": [
+        "tests/test_verlet_warp.py::test_verlet_single_step_matches_oracle"
+      ]
+    },
+    {
+      "mutant_id": "verlet_step1_scalar_mass_mul",
+      "module_file": "integrator.py",
+      "description": "Multiply by 2*mass instead of dividing in step1_scalar.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.456075955880806,
+      "tests_run": [
+        "tests/test_verlet_warp.py::test_verlet_single_step_matches_oracle"
+      ]
+    },
+    {
+      "mutant_id": "verlet_step_skip_step2",
+      "module_file": "integrator.py",
+      "description": "Skip final verlet_step2_wp half-kick in verlet_step_wp.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.272545228013769,
+      "tests_run": [
+        "tests/test_verlet_warp.py::test_verlet_single_step_matches_oracle"
+      ]
+    },
+    {
+      "mutant_id": "amber_bond_half_omitted",
+      "module_file": "forcefield.py",
+      "description": "Omit 0.5 harmonic factor in f32 AMBER bond energy.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.6651708730496466,
+      "tests_run": [
+        "tests/test_forcefield_warp.py::test_amber_bonds_match_oracle_and_zero_distance"
+      ]
+    },
+    {
+      "mutant_id": "amber_angle_force_sign",
+      "module_file": "forcefield.py",
+      "description": "Flip sign on atom-i force in f32 AMBER angle kernel.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.659695473033935,
+      "tests_run": [
+        "tests/test_forcefield_warp.py::test_amber_angles_match_oracle_including_collinear_and_zero_arm"
+      ]
+    },
+    {
+      "mutant_id": "amber_dihedral_phase_sign",
+      "module_file": "forcefield.py",
+      "description": "Flip dihedral phase offset sign (n*phi + phase instead of n*phi - phase).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.6166446341667324,
+      "tests_run": [
+        "tests/test_forcefield_warp.py::test_amber_dihedrals_multiterm_and_special_angles_match_oracle"
+      ]
+    },
+    {
+      "mutant_id": "amber_pair14_coul_unscaled",
+      "module_file": "forcefield.py",
+      "description": "Drop coul14_scale factor in f32 AMBER 1-4 electrostatics kernel.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 2.5853778440505266,
+      "tests_run": [
+        "tests/test_forcefield_warp.py::test_amber_nonbonded_exclusions_14_eps0_and_empty_edge_cases"
+      ]
+    },
+    {
+      "mutant_id": "ewald_real_erf_not_erfc",
+      "module_file": "ewald.py",
+      "description": "Use wp.erf instead of wp.erfc in Ewald real-space screening.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 4.393947421107441,
+      "tests_run": [
+        "tests/e2e/test_tier1_m25_warp_ewald.py::test_t1_f9_naive_vs_cell_list_equivalence[cuda:0]"
+      ]
+    },
+    {
+      "mutant_id": "ewald_self_sign_flip",
+      "module_file": "ewald.py",
+      "description": "Flip sign on Ewald self-energy term.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.7890644420403987,
+      "tests_run": [
+        "tests/test_ewald_warp.py::test_ewald_matches_oracle[box-False-True-False-True-float64-cuda:0]"
+      ]
+    },
+    {
+      "mutant_id": "ewald_recip_half_space_factor",
+      "module_file": "ewald.py",
+      "description": "Drop factor of 2 in half-space reciprocal Ewald force kernel.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.7609712849371135,
+      "tests_run": [
+        "tests/test_ewald_warp.py::test_ewald_matches_oracle[box-False-True-False-True-float64-cuda:0]"
+      ]
+    },
+    {
+      "mutant_id": "ewald_choose_params_safety",
+      "module_file": "ewald.py",
+      "description": "Drop 0.998 binary64 safety margin in choose_ewald_params (use 1.0 * tol_f).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 0.7351045778486878,
+      "tests_run": [
+        "tests/test_ewald_cert.py::test_choose_ewald_params_oracle_warp_parity",
+        "tests/test_ewald_cert.py::test_choose_ewald_params_strict_outward_rounding_exact_inequalities_and_latency"
+      ]
+    },
+    {
+      "mutant_id": "nl_cert_drop_nextafter",
+      "module_file": "neighbor_list.py",
+      "description": "Drop upward math.nextafter(+inf) in certified_delta_round rational rounding.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 0.5554901729337871,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_certified_delta_round_fraction_parity_randomized_sweep"
+      ]
+    },
+    {
+      "mutant_id": "nl_policy_c_skip_reject",
+      "module_file": "neighbor_list.py",
+      "description": "Disable enforce_policy='reject' fail-closed check in _resolve_certified_build_params.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 1.7523737219162285,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_policy_c_auto_expand_reject_and_drift_invalidation"
+      ]
+    },
+    {
+      "mutant_id": "nl_policy_c_drop_nan_check",
+      "module_file": "neighbor_list.py",
+      "description": "Suppress NaN/Inf detection flag in GPU max_abs_coord_kernel.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 1.9266573509667069,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_compute_max_abs_coord_wp_and_nonfinite_rejection"
+      ]
+    },
+    {
+      "mutant_id": "nl_policy_c_drop_coord_budget",
+      "module_file": "neighbor_list.py",
+      "description": "Drop bit-2 max_abs_coord_budget invalidation in check_displacement_kernel.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 1.9822405618615448,
+      "tests_run": [
+        "tests/test_verlet_nl_warp.py::test_policy_c_auto_expand_reject_and_drift_invalidation"
+      ]
+    },
+    {
+      "mutant_id": "oracle_round_down_1ulp",
+      "module_file": "oracle.py",
+      "description": "Shift _round_up_from_rat_str output downward by 1 ULP via math.nextafter(-inf).",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 0.7727534989826381,
+      "tests_run": [
+        "tests/test_ewald_cert.py::test_choose_ewald_params_strict_outward_rounding_exact_inequalities_and_latency"
+      ]
+    },
+    {
+      "mutant_id": "spme_bspline_deriv_sign",
+      "module_file": "spme.py",
+      "description": "Flip sign of order-5 cardinal B-spline x-derivatives in SPME force gather.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 18.460183885879815,
+      "tests_run": [
+        "tests/test_spme.py::test_spme_f64_parity_openmm_reference_even_and_odd_grids[cuda:0-grid2]"
+      ]
+    },
+    {
+      "mutant_id": "spme_recip_prefactor_half",
+      "module_file": "spme.py",
+      "description": "Drop 0.5 factor in SPME reciprocal energy reduction.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 18.493691666051745,
+      "tests_run": [
+        "tests/test_spme.py::test_spme_f64_parity_openmm_reference_even_and_odd_grids[cuda:0-grid2]"
+      ]
+    },
+    {
+      "mutant_id": "spme_nyquist_zero",
+      "module_file": "spme.py",
+      "description": "Zero out even-K odd-order Nyquist B-spline modulus instead of midpoint interpolation.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.8864624639973044,
+      "tests_run": [
+        "tests/test_spme.py::test_spme_f64_parity_openmm_reference_even_and_odd_grids[cuda:0-grid2]"
+      ]
+    },
+    {
+      "mutant_id": "spme_real_excl_drop",
+      "module_file": "spme.py",
+      "description": "Omit intramolecular exclusion and 1-4 pair subtraction in SPME evaluation.",
+      "killed": true,
+      "kill_reason": "test_assertion_failure",
+      "returncode": 1,
+      "timed_out": false,
+      "elapsed_s": 3.890439084963873,
+      "tests_run": [
+        "tests/test_spme.py::test_spme_f64_parity_openmm_non_neutral_exclusions_and_14"
+      ]
+    }
+  ],
+  "provenance": {
+    "git_sha": "b3e0e0fbc8c8cde701ca16ed9281511ac1bfb98a",
+    "git_branch": "ce/verified-spme",
+    "timestamp_utc": "2026-11-27T12:10:17Z",
+    "python_version": "3.13.13",
+    "warp_version": "1.19.0",
+    "openmm_version": "8.6.1",
+    "device_name": "NVIDIA GeForce RTX 3090",
+    "cuda_driver_version": "580.178.04"
+  }
+}

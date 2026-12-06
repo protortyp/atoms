@@ -1,0 +1,61 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Stage static site and paper artifacts
+        run: |
+          rm -rf _site
+          mkdir -p _site/paper _site/figures
+          cp -r site/* _site/
+          if [ -f paper/main.pdf ]; then
+            cp paper/main.pdf _site/paper/main.pdf
+          fi
+          if [ -f paper/suppinfo.pdf ]; then
+            cp paper/suppinfo.pdf _site/paper/suppinfo.pdf
+          fi
+          if [ -d paper/figures ]; then
+            find paper/figures -maxdepth 1 \( -name '*.png' -o -name '*.svg' \) -exec cp {} _site/figures/ \;
+          fi
+          test -f _site/index.html
+          test -f _site/styles.css
+          test -f _site/main.js
+          test -f _site/paper/main.pdf
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

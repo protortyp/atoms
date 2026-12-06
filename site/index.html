@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>atoms — Machine-Checked GPU Molecular Dynamics</title>
+  <meta name="description" content="GPU-accelerated molecular dynamics engine in NVIDIA Warp paired with machine-checked Lean 4 force-field specifications, IEEE-754 floating-point and Ewald truncation bounds, and conditionally certified Verlet neighbor lists.">
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <main class="container">
+    <nav class="top-nav" aria-label="Page sections">
+      <a href="#overview">Overview</a>
+      <a href="#quickstart">Quickstart</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#figures">Figures</a>
+      <a href="#ledger">Theorems (115)</a>
+      <a href="#reproduce">Reproduce</a>
+      <a href="#bibtex">BibTeX</a>
+    </nav>
+
+    <header class="site-header">
+      <h1>atoms</h1>
+      <p class="subtitle">GPU-accelerated molecular dynamics in NVIDIA Warp paired with machine-checked Lean 4 force-field specifications, numerical error bounds, certified bound evaluators, and conditionally certified Verlet neighbor lists.</p>
+      <p class="meta-line">Christian Engel &middot; Independent Researcher &middot; <a href="mailto:chris@christianengel.dev"><code>chris@christianengel.dev</code></a> &middot; <a href="https://orcid.org/0009-0007-8205-9231" target="_blank" rel="noopener">ORCID 0009-0007-8205-9231</a> &middot; <a href="https://github.com/protortyp/atoms" target="_blank" rel="noopener"><code>protortyp/atoms</code></a></p>
+      <div class="actions">
+        <a class="btn btn-primary" href="paper/main.pdf">Paper (PDF)</a>
+        <a class="btn" href="paper/suppinfo.pdf">Supporting Info (PDF)</a>
+        <a class="btn" href="https://github.com/protortyp/atoms" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn" href="#quickstart">Quickstart</a>
+        <a class="btn" href="#bibtex">BibTeX</a>
+      </div>
+    </header>
+
+    <section id="overview">
+      <h2>Overview &amp; Scope</h2>
+      <p>
+        <code>atoms</code> pairs Lean 4 and <code>FloatLib</code> formal proofs (168 audited declarations across 17 modules, zero <code>sorry</code>, standard axioms only, with 30 closed non-vacuity witnesses) with PTX-audited NVIDIA Warp (<code>sm_86</code>) and <code>cuFFT</code> GPU kernels cross-checked against <code>atoms-oracle</code>, NIST SRSW, and OpenMM 8.6.1. Exact-ℝ theorems establish <em>F</em> = &minus;&nabla;<em>U</em>, SE(3)/SO(3) symmetries, and single-step Velocity-Verlet symplecticity (det <em>J</em> = 1) for Lennard-Jones, AMBER ff14SB, direct Ewald, and cardinal B-spline Smooth Particle Mesh Ewald (SPME). IEEE-754 <code>StandardModel</code> proofs bound PTX-audited Lennard-Jones force arithmetic, GPU-enforced build-time <code>certifiedDeltaRound</code> neighbor-list margins, and upward-rounded exact-ℚ Ewald truncation tails.
+      </p>
+
+      <div class="scope-box" role="note" aria-label="Scope and Trusted Computing Base">
+        <div class="scope-box-title">Trusted Computing Base &amp; Scope Boundaries</div>
+        <ul>
+          <li><strong>Verified boundary:</strong> Exact-ℝ proofs, <code>FloatLib</code>/Ewald/exact-ℚ bounds, and syntactic PTX checks terminate at <code>lean/Audit.lean</code>, <code>atoms-oracle</code>, and emitted PTX (8/8 core modules).</li>
+          <li><strong>Not formally certified:</strong> Single-step proofs do not certify arbitrary-&Delta;<em>t</em> energy stability, SPME mesh-truncation error, 10<sup>5</sup>+-step chaotic trajectories, or thermodynamic observables (<em>g</em><sub>OO</sub>(<em>r</em>), <em>D</em>, Ramachandran), which are validated empirically against NIST SRSW and OpenMM.</li>
+          <li><strong>Unverified execution stack:</strong> Warp AST lowering, <code>cuFFT</code> (<code>libcufft.so.11</code>), <code>CUB</code> radix sort, <code>atoms_spme_water_bonded_{f32,f64}</code>, NVRTC, <code>ptxas</code>, CUDA drivers, and GPU hardware remain outside Lean's verified boundary and are never claimed bug-free.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <h2>Quickstart</h2>
+      <p>Install from PyPI with <a href="https://docs.astral.sh/uv/" target="_blank" rel="noopener"><code>uv</code></a> (Python 3.13+; units are nm, ps, kJ/mol, Da, K, and e). Pass <code>device="cpu"</code> if running without a CUDA GPU.</p>
+      <div class="copy-row">
+        <button type="button" id="copy-quick-btn" class="btn">Copy Example</button>
+        <span id="quick-copy-status" class="copy-feedback" aria-live="polite"></span>
+      </div>
+      <pre><code id="quick-code">uv add atoms-md
+
+uv run python - &lt;&lt;'PY'
+import atoms
+
+system = atoms.LJSystem.argon(n_side=6)  # 864 atoms, FCC liquid density
+integrator = atoms.VerletIntegrator(dt=0.002)
+
+with atoms.Simulation(system, integrator, precision="float32", device="cuda:0") as sim:
+    sim.minimize(max_iter=100)
+    sim.set_velocities_to_temperature(94.4, seed=42)
+    sim.step(2000, reporters=[atoms.StateLogger(interval=500)])
+    print(sim.certify().summary())
+PY</code></pre>
+      <p>See the <a href="https://github.com/protortyp/atoms/blob/develop/docs/SDK.md" target="_blank" rel="noopener">SDK Reference</a> and <a href="https://github.com/protortyp/atoms/tree/develop/examples" target="_blank" rel="noopener">examples/</a> for GPU SPME water (<code>WaterSystem.spce</code>), OpenMM import (<code>MolecularSystem.from_openmm</code>), reverse-mode autodiff, and certified error bounds.</p>
+    </section>
+
+    <section id="benchmarks">
+      <h2>Verification &amp; Benchmarks (Idle RTX 3090, <em>n</em> = 5)</h2>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Verification summary and RTX 3090 benchmark results</caption>
+          <thead>
+            <tr>
+              <th scope="col">Check / System</th>
+              <th scope="col">Reference</th>
+              <th scope="col">Measured Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Lean 4 Proof Audit (<code>Audit.lean</code>)</td>
+              <td>Lean 4.36 + Mathlib + FloatLib 4.1</td>
+              <td class="num">168/168 declarations (17 modules), 0 <code>sorry</code>, 30 witnesses</td>
+            </tr>
+            <tr>
+              <td>CUDA PTX Audit (<code>audit_ptx.py</code>)</td>
+              <td>NVRTC <code>sm_86</code> (CUDA 13.4)</td>
+              <td class="num">8/8 modules, 0 <code>.approx</code> / <code>.ftz</code>, <code>fast_math=False</code></td>
+            </tr>
+            <tr>
+              <td>NIST SRSW LJ, Ewald &amp; SPME</td>
+              <td>NIST SRSW + OpenMM 8.6.1 + Oracle</td>
+              <td class="num">NIST 5/6-sig-fig exact; SPME Oracle <code>f64</code> p99 2.29e-15 (OpenMM 1.82e-15)</td>
+            </tr>
+            <tr>
+              <td>Fuzzing &amp; Mutation Testing</td>
+              <td><code>tests/fuzz/</code> &amp; <code>bench_mutation.py</code></td>
+              <td class="num">2,200 OpenCL cases (0 bugs); 34/34 targeted mutants killed (52.6 s)</td>
+            </tr>
+            <tr>
+              <td>Symplectic NVE &amp; FP Bounds (<a href="#figures">Figs. 2&ndash;3, 6</a>)</td>
+              <td>80-digit <code>Decimal</code> + OpenMM <code>CUDA PME</code></td>
+              <td class="num">&Delta;<em>t</em>&sup2; slope 1.960 / 1.947; LJ NVE 1.34e-5 (<code>f64</code>); SPME NVE +8.66e-4 k<sub>B</sub>T/ns/dof (vs. OMM +1.55e-3); 100% &lt; bound</td>
+            </tr>
+            <tr>
+              <td>Statistical MD (<a href="#figures">Fig. 4</a>)</td>
+              <td>OpenMM 8.6.1 <code>CUDA PME</code> (<em>K</em> = 5 seeds)</td>
+              <td class="num">750-SPC/E SPME &Delta;<em>r</em><sub>1</sub> = 0.000 nm, &Delta;<em>D</em> = 4.38% (<em>p</em> = 0.470); Ala2 48 ns JSD = 3.22e-4, <em>L</em><sub>1</sub> = 0.0409</td>
+            </tr>
+            <tr>
+              <td>Short-Range &amp; Batched GPU (<a href="#figures">Fig. 5a</a>)</td>
+              <td>OpenMM 8.6.1 <code>CUDA</code> (single &amp; mixed)</td>
+              <td class="num">1,327.6 ns/day (1.51&times; 100k LJ, +35.8% cert), 148.7 (2.45&times; 1M LJ, +5.4% cert), 1,482.6 (1.22&times; 1024&times; Ala2, 1 fs)</td>
+            </tr>
+            <tr>
+              <td>GPU SPME vs. CUDA PME (<a href="#figures">Fig. 5b</a>)</td>
+              <td>OpenMM 8.6.1 <code>CUDA PME</code> (matched liquid &amp; grid)</td>
+              <td class="num">M = 750 / 4k / 8k (1 fs, order-5): 2,048.9 (1.20&times;), 1,001.4 (1.57&times;), 618.3 ns/day (1.10&times; vs. PME; 104&times; vs. Ewald)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="figures">
+      <h2>Figures</h2>
+
+      <figure class="figure-block">
+        <a class="figure-frame" href="figures/fig0_architecture.svg">
+          <img src="figures/fig0_architecture.svg" alt="Three-layer formal verification architecture and Trusted Computing Base boundary">
+        </a>
+        <figcaption><strong>Figure 1.</strong> Three-layer verification architecture and explicit formal verification boundary separating machine-checked Lean 4 / <code>FloatLib</code> proofs (Layers 1&ndash;2) from the unverified execution TCB and empirical Layer 3 validation.</figcaption>
+      </figure>
+
+      <figure class="figure-block">
+        <a class="figure-frame" href="figures/fig1_dt2_nve.svg">
+          <img src="figures/fig1_dt2_nve.svg" alt="Velocity-Verlet dt^2 convergence and 864 liquid Argon 93.4 K 200 ps NVE energy trace">
+        </a>
+        <figcaption><strong>Figure 2.</strong> (a) Verlet <code>f64</code> <em>O</em>(&Delta;<em>t</em>&sup2;) scaling (L-Ala2 <em>R</em>&sup2; = 0.99992; Argon 0.99839). (b) Liquid Argon 93.4 K 200 ps NVE energy trace (<code>f64</code> &minus;7.13e-5, <code>f32</code> +1.74e-4 k<sub>B</sub>T/ns/dof).</figcaption>
+      </figure>
+
+      <figure class="figure-block">
+        <a class="figure-frame" href="figures/fig2_fp_error_quantiles.svg">
+          <img src="figures/fig2_fp_error_quantiles.svg" alt="Floating-point force and energy error quantiles across Argon LJ, Ala2 AMBER, SPC/E Ewald, exact SPME, and SPMEWaterStepper fast path">
+        </a>
+        <figcaption><strong>Figure 3.</strong> Relative force (a, ||&Delta;<em>F</em><sub>i</sub>||<sub>2</sub>/<em>F</em><sub>rms</sub>) and energy (b) error quantiles (100 snapshots across Argon LJ, Ala2 AMBER, SPC/E Ewald, exact SPME, and <code>SPMEWaterStepper</code> fast path) with open-boundary 80-digit <code>Decimal</code> <code>lj_fp_bound</code> verification (<em>N</em> = 64, <em>a</em><sub>d</sub> = 0, 100% &lt; 1.0).</figcaption>
+      </figure>
+
+      <figure class="figure-block">
+        <a class="figure-frame" href="figures/fig3_statistical_md.svg">
+          <img src="figures/fig3_statistical_md.svg" alt="Multi-seed 750-SPC/E GPU SPME g_OO(r) with 95% CI and MSD inset plus L-Ala2 2D Ramachandran PMF and difference heatmap against OpenMM CUDA">
+        </a>
+        <figcaption><strong>Figure 4.</strong> <em>K</em> = 5 seeds vs. OpenMM <code>CUDA</code>: (a) 750-SPC/E GPU SPME <em>g</em><sub>OO</sub>(<em>r</em>) mean &plusmn; 95% CI + MSD inset (&Delta;<em>D</em> = 4.38%, Welch <em>p</em> = 0.470); (b) 48 ns L-Ala2 (&phi;, &psi;) PMF; (c) &Delta;<em>P</em> vs. OpenMM <code>CUDA</code> on 100 nm grid (JSD = 3.22e-4, <em>L</em><sub>1</sub> = 0.0409).</figcaption>
+      </figure>
+
+      <figure class="figure-block">
+        <a class="figure-frame" href="figures/fig4_gpu_throughput.svg">
+          <img src="figures/fig4_gpu_throughput.svg" alt="Idle RTX 3090 throughput mean and SD vs OpenMM CUDA single, CUDA mixed, and OpenCL for pre-equilibrated liquid LJ, batched Ala2, and SPC/E SPME/Ewald/PME">
+        </a>
+        <figcaption><strong>Figure 5.</strong> Idle RTX 3090 throughput (<em>n</em> = 5 mean &plusmn; SD) vs. OpenMM <code>CUDA</code> (single &amp; mixed) &amp; <code>OpenCL</code>: (a) liquid 94.4 K LJ (2 fs) and Ala2 (1 fs); (b) pre-equilibrated 1 fs SPC/E SPME (1.10&times;&ndash;1.57&times; vs. <code>CUDA PME</code>; 57&times;&ndash;104&times; vs. direct Ewald) and direct Ewald.</figcaption>
+      </figure>
+
+      <figure class="figure-block">
+        <a class="figure-frame" href="figures/fig6_spme_nve_cert.svg">
+          <img src="figures/fig6_spme_nve_cert.svg" alt="Verlet NL certification overhead breakdown and 200 ps flexible SPC/E SPME NVE traces vs OpenMM CUDA PME">
+        </a>
+        <figcaption><strong>Figure 6.</strong> (a) Exact-matched Verlet NL certification overhead decomposition (+35.8% at 100k, +5.4% at 1M, <em>n</em> = 5). (b) 200 ps 750-SPC/E SPME NVE relative energy trace vs. matched OpenMM <code>CUDA PME</code> (single &amp; mixed); see Supporting Information Figure S1 for the 34/34 mutation audit.</figcaption>
+      </figure>
+    </section>
+
+    <section id="ledger">
+      <h2>Theorem Catalog (115)</h2>
+      <p>All 115 entries (168 audited declarations in <a href="https://github.com/protortyp/atoms/blob/develop/lean/Audit.lean" target="_blank" rel="noopener"><code>lean/Audit.lean</code></a>) compile with zero <code>sorry</code> and standard Lean axioms only (<code>propext</code>, <code>Classical.choice</code>, <code>Quot.sound</code>).</p>
+
+      <div class="ledger-toolbar">
+        <input id="ledger-search" class="ledger-search" type="search" placeholder="Filter by theorem or module&hellip;" aria-label="Filter theorem catalog by text">
+        <div class="filter-controls" role="group" aria-label="Filter theorems by domain">
+          <button type="button" class="filter-btn active" data-cat="all" aria-pressed="true">All (115)</button>
+          <button type="button" class="filter-btn" data-cat="dynamics" aria-pressed="false">Dynamics (10)</button>
+          <button type="button" class="filter-btn" data-cat="amber" aria-pressed="false">AMBER (7)</button>
+          <button type="button" class="filter-btn" data-cat="ewald" aria-pressed="false">Ewald (8)</button>
+          <button type="button" class="filter-btn" data-cat="spme" aria-pressed="false">SPME (12)</button>
+          <button type="button" class="filter-btn" data-cat="nl" aria-pressed="false">Neighbor List (14)</button>
+          <button type="button" class="filter-btn" data-cat="ljfp" aria-pressed="false">LJ FP/PTX (12)</button>
+          <button type="button" class="filter-btn" data-cat="ewaldb" aria-pressed="false">Ewald Bounds (12)</button>
+          <button type="button" class="filter-btn" data-cat="certq" aria-pressed="false">Certified ℚ (10)</button>
+          <button type="button" class="filter-btn" data-cat="witnesses" aria-pressed="false">Witnesses (30)</button>
+        </div>
+        <span id="ledger-count" class="ledger-status" aria-live="polite" aria-atomic="true">Showing 115 / 115 theorems</span>
+      </div>
+
+      <div class="table-wrap">
+        <table id="theorem-ledger">
+          <caption class="sr-only">115 theorem entries linked to Lean 4 source files</caption>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Module</th>
+              <th scope="col">Declaration(s)</th>
+              <th scope="col">Statement</th>
+            </tr>
+          </thead>
+          <tbody>
+          <tr data-cat="dynamics"><td class="num"><code>T-01</code></td><td><code>PBC</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/PBC.lean#L131" target="_blank" rel="noopener"><code>minImage_neg</code></a></td><td>Antisymmetry: Δ(r<sub>j</sub>, r<sub>i</sub>) = &minus;Δ(r<sub>i</sub>, r<sub>j</sub>)</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-02</code></td><td><code>PBC</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/PBC.lean#L139" target="_blank" rel="noopener"><code>minImage_bounded</code></a></td><td>Component bound: |Δ<sub>k</sub>| ≤ L<sub>k</sub> / 2</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-03</code></td><td><code>LennardJones</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LennardJones.lean#L318" target="_blank" rel="noopener"><code>ljForce_eq_neg_grad</code></a></td><td>Pair force = &minus;∇<sub>r<sub>i</sub></sub> U<sub>LJ</sub>(r)</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-04</code></td><td><code>LennardJones</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LennardJones.lean#L346" target="_blank" rel="noopener"><code>ljForce_newton3</code></a></td><td>F<sub>ij</sub> = &minus;F<sub>ji</sub> and ∑<sub>i</sub> F<sub>i</sub> = 0</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-05</code></td><td><code>LennardJones</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LennardJones.lean#L370" target="_blank" rel="noopener"><code>ljEnergy_se3_invariant</code></a></td><td>Open-boundary LJ energy SE(3)-invariant</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-06</code></td><td><code>Verlet</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Verlet.lean#L76" target="_blank" rel="noopener"><code>verlet_time_reversible</code></a></td><td>Velocity-flipping step recovers exact initial state</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-07</code></td><td><code>Verlet</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Verlet.lean#L96" target="_blank" rel="noopener"><code>verlet_momentum_conserved</code></a></td><td>∑ F<sub>i</sub> = 0 ⇒ ∑ m<sub>i</sub> v<sub>i</sub> conserved</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-08</code></td><td><code>Verlet</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Verlet.lean#L337" target="_blank" rel="noopener"><code>verlet_symplectic</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Verlet.lean#L378" target="_blank" rel="noopener"><code>verletStep_det_one</code></a></td><td>Step Jacobian satisfies J<sup>T</sup> Ω J = Ω, det J = 1</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-09</code></td><td><code>CellList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CellList.lean#L338" target="_blank" rel="noopener"><code>cellList_pairs_eq_allPairs</code></a></td><td>PBC 27-neighbor scan (L<sub>cell</sub> ≥ r<sub>c</sub>) equals all cutoff pairs</td></tr>
+          <tr data-cat="dynamics"><td class="num"><code>T-10</code></td><td><code>CellList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CellList.lean#L390" target="_blank" rel="noopener"><code>cellList_energy_eq_naive</code></a></td><td>Cell-list LJ energy equals O(N<sup>2</sup>) naive energy</td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-11</code></td><td><code>ForceField.Bonds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Bonds.lean#L166" target="_blank" rel="noopener"><code>bondForce_eq_neg_grad</code></a></td><td>Harmonic bond force = &minus;∇ U<sub>bond</sub></td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-12</code></td><td><code>ForceField.Angles</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Angles.lean#L463" target="_blank" rel="noopener"><code>angleForce_eq_neg_grad</code></a></td><td>Harmonic angle force = &minus;∇ U<sub>angle</sub> (3 atoms)</td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-13</code></td><td><code>ForceField.Dihedrals</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Dihedrals.lean#L907" target="_blank" rel="noopener"><code>dihedralForce_eq_neg_grad</code></a></td><td>4-body dihedral force = &minus;∇ U<sub>dih</sub> (4 atoms)</td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-14</code></td><td><code>ForceField.Coulomb</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Coulomb.lean#L271" target="_blank" rel="noopener"><code>coulombForce_eq_neg_grad</code></a></td><td>Coulomb + 1–4 force = &minus;∇ U<sub>coul</sub></td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-15</code></td><td><code>ForceField.Symmetry</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Symmetry.lean#L477" target="_blank" rel="noopener"><code>amberEnergy_se3_invariant</code></a></td><td>Full AMBER energy SE(3)-invariant</td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-16</code></td><td><code>ForceField.Symmetry</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Symmetry.lean#L489" target="_blank" rel="noopener"><code>amberForce_newton3</code></a></td><td>Total AMBER force ∑<sub>i</sub> F<sub>i</sub> = 0</td></tr>
+          <tr data-cat="amber"><td class="num"><code>T-17</code></td><td><code>ForceField.Symmetry</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Symmetry.lean#L517" target="_blank" rel="noopener"><code>amberForce_so3_equivariant</code></a></td><td>Forces rotate equivariantly under R ∈ SO(3)</td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-18</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L687" target="_blank" rel="noopener"><code>ewaldRealForce_eq_neg_grad</code></a></td><td>Real-space erfc(αr)/r PBC force = &minus;∇ U<sub>real</sub></td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-19</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L890" target="_blank" rel="noopener"><code>ewaldRecipForce_eq_neg_grad</code></a></td><td>Reciprocal k-space Fourier force = &minus;∇ U<sub>recip</sub></td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-20</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1162" target="_blank" rel="noopener"><code>ewaldExclusionForce_eq_neg_grad</code></a></td><td>Exclusion/1–4 (excPbc, r → 0 limit) force = &minus;∇ U<sub>exc</sub></td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-21</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1302" target="_blank" rel="noopener"><code>ewaldDipoleForce_eq_neg_grad</code></a></td><td>Surface dipole force = &minus;∇ U<sub>dipole</sub></td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-22</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1362" target="_blank" rel="noopener"><code>ewaldForce_eq_neg_grad</code></a></td><td>Total Ewald force = &minus;∇ U<sub>ewald</sub></td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-23</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1494" target="_blank" rel="noopener"><code>ewaldForce_newton3</code></a></td><td>Total Ewald ∑<sub>i</sub> F<sub>i</sub> = 0 (+ Real/Recip/Exclusion)</td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-24</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1606" target="_blank" rel="noopener"><code>ewaldEnergy_translation_invariant</code></a></td><td>Total tin-foil Ewald energy invariant under translation</td></tr>
+          <tr data-cat="ewald"><td class="num"><code>T-25</code></td><td><code>ForceField.Ewald</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1583" target="_blank" rel="noopener"><code>ewaldBackground_eq_zero_of_neutral</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1480" target="_blank" rel="noopener"><code>ewaldDipoleForce_sum_of_neutral</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/Ewald.lean#L1593" target="_blank" rel="noopener"><code>ewaldDipoleEnergy_translation_invariant_of_neutral</code></a></td><td>Neutral (∑ q<sub>i</sub> = 0): U<sub>bg</sub>=0, dipole ∑ F<sub>i</sub>=0, translation-invariant</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-26</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L61" target="_blank" rel="noopener"><code>bspline_support</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L86" target="_blank" rel="noopener"><code>bspline_nonneg</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L108" target="_blank" rel="noopener"><code>bspline_continuous</code></a></td><td>Cardinal B-spline M<sub>n</sub> (n &ge; 2): support [0, n], non-negativity, continuity</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-27</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L283" target="_blank" rel="noopener"><code>hasDerivAt_bspline</code></a></td><td>Exact derivative M<sub>n</sub>'(u) = M<sub>n&minus;1</sub>(u) &minus; M<sub>n&minus;1</sub>(u&minus;1) everywhere on ℝ (n &ge; 3)</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-28</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L366" target="_blank" rel="noopener"><code>bspline_sum_int_eq_one</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L468" target="_blank" rel="noopener"><code>bspline_partition_of_unity</code></a></td><td>Cardinal B-spline partition of unity ∑<sub>k∈ℤ</sub> M<sub>n</sub>(u &minus; k) = 1</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-29</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L551" target="_blank" rel="noopener"><code>periodicBspline_nonneg</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L571" target="_blank" rel="noopener"><code>hasDerivAt_periodicBspline</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L628" target="_blank" rel="noopener"><code>periodicBspline_sum_eq_one</code></a></td><td>Periodic B-spline non-negativity, derivative (p &ge; 3), and partition of unity</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-30</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L680" target="_blank" rel="noopener"><code>bsplineDeriv_sum_zero</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L729" target="_blank" rel="noopener"><code>periodicBspline_add_int</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L750" target="_blank" rel="noopener"><code>periodicBspline_eq_scatter</code></a></td><td>Derivative sum zero, integer periodicity, and exact p-point scatter equivalence</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-31</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L950" target="_blank" rel="noopener"><code>spmeGrid_charge_conserved</code></a></td><td>Charge spreading preserves total charge: ∑<sub>n</sub> Q(n) = ∑<sub>i</sub> q<sub>i</sub></td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-32</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L973" target="_blank" rel="noopener"><code>bsplineModulusSq_nonneg</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L983" target="_blank" rel="noopener"><code>spmeRecipEnergy_nonneg</code></a></td><td>Non-negativity of |b(m)|&sup2; and SPME reciprocal energy U<sub>recip</sub><sup>SPME</sup> &ge; 0</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-33</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1013" target="_blank" rel="noopener"><code>spmeRecipEnergy_parseval_conv</code></a></td><td>3D DFT Parseval equivalence between k-space energy and grid convolution</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-34</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1052" target="_blank" rel="noopener"><code>spmeWeightGrad_sum_zero</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1100" target="_blank" rel="noopener"><code>spmeConstPotential_force_zero</code></a></td><td>Weight-gradient sum zero and zero force under constant grid potential</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-35</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1157" target="_blank" rel="noopener"><code>spmeRecipEnergy_grid_shift_invariant</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1243" target="_blank" rel="noopener"><code>spmeEnergy_total_grid_shift_invariant</code></a></td><td>Reciprocal and total SPME energy invariant under integer grid-spacing translations</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-36</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1337" target="_blank" rel="noopener"><code>spmeRecipForce_eq_neg_grad</code></a></td><td>Exact SPME reciprocal gather force = &minus;&nabla; U<sub>recip</sub><sup>SPME</sup> (p &ge; 3)</td></tr>
+          <tr data-cat="spme"><td class="num"><code>T-37</code></td><td><code>ForceField.SPME</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/SPME.lean#L1442" target="_blank" rel="noopener"><code>spmeEnergy_total_eq_neg_grad</code></a></td><td>Total SPME force (real + reciprocal + exclusion + dipole) = &minus;&nabla; U<sub>SPME</sub></td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-38</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L556" target="_blank" rel="noopener"><code>minImage_triangle_disp</code></a></td><td>Unconditional PBC min-image triangle inequality across arbitrary wraps</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-39</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L594" target="_blank" rel="noopener"><code>verletOverflowCount_eq_zero_iff</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L604" target="_blank" rel="noopener"><code>verletCandList_nodup</code></a></td><td>overflowCount = 0 iff all candidate lists fit maxNeighbors; Nodup</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-40</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L621" target="_blank" rel="noopener"><code>verletBuild_complete</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L682" target="_blank" rel="noopener"><code>verletBuild_complete_rc</code></a></td><td>Completeness up to rList - deltaRound under cell/cutoff slack deltaRound &amp; overflow = 0</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-41</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L701" target="_blank" rel="noopener"><code>verletReuse_complete_of_disp</code></a></td><td>Multi-step reuse completeness under pairwise PBC displacement ≤ rSkin - deltaRound</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-42</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L718" target="_blank" rel="noopener"><code>add_le_top2DispSum</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L757" target="_blank" rel="noopener"><code>verletReuse_complete_of_top2</code></a><br><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L769" target="_blank" rel="noopener"><code>verletReuse_complete_of_maxDisp</code></a></td><td>Certified reuse via top-2 sum d1 + d2 ≤ rSkin - deltaRound or 2 * maxDisp</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-43</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L784" target="_blank" rel="noopener"><code>verletLJEnergy_eq_naive</code></a></td><td>Complete Verlet neighbor LJ energy equals O(N<sup>2</sup>) naivePBCLJEnergy</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-44</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L1215" target="_blank" rel="noopener"><code>wrap1dModel_error</code></a></td><td>wrap1dModel maps bounded x into [0, L) within wrapAxisErr + u * L</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-45</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L1233" target="_blank" rel="noopener"><code>cell1DModel_perturb</code></a></td><td>cell1DModel equals exact cell1D within cellAxisDeltaRound under PBC</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-46</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L1467" target="_blank" rel="noopener"><code>cellOfModel_perturbBound</code></a></td><td>cellDeltaRound3D ≤ delta implies CellPerturbBound</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-47</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L1560" target="_blank" rel="noopener"><code>minImage1DModel_error</code></a></td><td>1D minImage error ≤ minImageAxisErr (div &amp; mul invL)</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-48</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L2088" target="_blank" rel="noopener"><code>cutoffScreenModel_bound</code></a></td><td>certifiedDeltaRound ≤ delta implies CutoffScreenBound for cutoffAcceptPtx</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-49</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L2203" target="_blank" rel="noopener"><code>verletBuildFP_complete</code></a></td><td>End-to-end IEEE-754 Verlet NL completeness under certifiedDeltaRound ≤ deltaRound</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-50</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L2367" target="_blank" rel="noopener"><code>verletBuildFP_complete_binary32</code></a></td><td>binary32 (u=2<sup>-24</sup>, η=2<sup>-150</sup>, useDiv=false) FP completeness</td></tr>
+          <tr data-cat="nl"><td class="num"><code>T-51</code></td><td><code>NeighborList</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/NeighborList.lean#L2460" target="_blank" rel="noopener"><code>verletBuildFP_complete_binary64</code></a></td><td>binary64 (u=2<sup>-53</sup>, η=2<sup>-1075</sup>, useDiv=true) FP completeness</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-52</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1257" target="_blank" rel="noopener"><code>ljPairForceEval_error</code></a></td><td>Schedule-polymorphic IsLJPairForceEval (unfused, FMA, PTX) Euclidean error ≤ ljForceErrorBound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-53</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1311" target="_blank" rel="noopener"><code>ljPairForceUnfused_error</code></a></td><td>Unfused ljPairForceUnfused Euclidean error ≤ ljForceErrorBound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-54</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1339" target="_blank" rel="noopener"><code>ljPairForceFma_error</code></a></td><td>FMA-contracted ljPairForceFma Euclidean error ≤ ljForceErrorBound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-55</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1415" target="_blank" rel="noopener"><code>ljPairForce_error_binary32</code></a></td><td>binary32 (u=2<sup>-24</sup>, η=2<sup>-150</sup>, r<sub>d</sub>=0, r<sub>s2</sub>=2u) pair bound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-56</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1453" target="_blank" rel="noopener"><code>ljPairForce_error_binary64</code></a></td><td>binary64 (u=2<sup>-53</sup>, η=2<sup>-1075</sup>, r<sub>d</sub>=0, r<sub>s2</sub>=2u) pair bound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-57</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1491" target="_blank" rel="noopener"><code>ljPairForce_diffPos_error_binary32</code></a></td><td>binary32 pair bound with d = r<sub>j</sub> - r<sub>i</sub> subtraction rounding (r<sub>d</sub>=2<sup>-24</sup>)</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-58</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1547" target="_blank" rel="noopener"><code>ljPairForce_diffPos_error_binary64</code></a></td><td>binary64 pair bound with d = r<sub>j</sub> - r<sub>i</sub> subtraction rounding (r<sub>d</sub>=2<sup>-53</sup>)</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-59</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1654" target="_blank" rel="noopener"><code>ljTotalForce_error</code></a></td><td>Multi-neighbor (M terms) left-to-right Model.add accumulation error ≤ ljMultiForceErrorBound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-60</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L1367" target="_blank" rel="noopener"><code>ljPairForcePtx_error</code></a></td><td>Emitted PTX ljPairForcePtx (wp.dot yxz, sr2*sr4, fma(sr6,sr6,sr12), eps*24) pair bound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-61</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L2100" target="_blank" rel="noopener"><code>ljTotalForceAccum_error</code></a></td><td>Schedule-polymorphic IsLJAccumStep (sub+mul / fma) M-neighbor bound ≤ ljMultiForceErrorBound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-62</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L2275" target="_blank" rel="noopener"><code>ljTotalForceFma_error</code></a></td><td>SASS FMA contraction fma(-coeff, d, fi) M-neighbor bound ≤ ljMultiForceErrorBound</td></tr>
+          <tr data-cat="ljfp"><td class="num"><code>T-63</code></td><td><code>LJFloatError</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/LJFloatError.lean#L2331" target="_blank" rel="noopener"><code>ljTotalForceSubMul_error</code></a></td><td>Emitted PTX sub(fi, mul(d, coeff)) M-neighbor bound ≤ ljMultiForceErrorBound</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-64</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L82" target="_blank" rel="noopener"><code>erfcReal_eq_integral_Ioi</code></a></td><td>Integral representation erfc(x) = (2/√π) ∫<sub>x</sub><sup>∞</sup> e<sup>-t<sup>2</sup></sup> dt</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-65</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L104" target="_blank" rel="noopener"><code>erfcReal_pos</code></a></td><td>Strict positivity erfc(x) &gt; 0 for all x ∈ ℝ</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-66</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L118" target="_blank" rel="noopener"><code>erfcReal_antitone</code></a></td><td>Antitonicity x ≤ y ⇒ erfc(y) ≤ erfc(x)</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-67</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L127" target="_blank" rel="noopener"><code>erfcReal_le_exp</code></a></td><td>Gaussian bound erfc(x) ≤ e<sup>-x<sup>2</sup></sup> for x ≥ 0</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-68</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L247" target="_blank" rel="noopener"><code>erfcReal_le_mills</code></a></td><td>Mills bound erfc(x) ≤ exp(−x²)/(√π·x) for x &gt; 0</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-69</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L546" target="_blank" rel="noopener"><code>ewaldRealTailEnergy_bound</code></a></td><td>Primary-cell real-space omitted tail energy | U<sub>real</sub><sup>tail</sup>| ≤ realM0Bound</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-70</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L746" target="_blank" rel="noopener"><code>ewaldRealLatticeTail_bound</code></a></td><td>Full infinite ℤ³ periodic lattice real-space tail | U<sub>real</sub><sup>ℤ³,tail</sup>| ≤ realFullBound</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-71</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L999" target="_blank" rel="noopener"><code>ewaldRealTailForce_bound</code></a></td><td>Real-space tail force norm ‖ F<sub>real,i</sub><sup>tail</sup>‖ ≤ realTailForceBound</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-72</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L1443" target="_blank" rel="noopener"><code>ewaldRecipTailEnergy_bound</code></a></td><td>Omitted ℤ³ \ boxKVecs Fourier tail energy | U<sub>recip</sub><sup>tail</sup>| ≤ recipTruncBound</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-73</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L1741" target="_blank" rel="noopener"><code>ewaldRecipTailForce_bound</code></a></td><td>Reciprocal tail force norm ‖ F<sub>recip,i</sub><sup>tail</sup>‖ ≤ recipTailForceBound</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-74</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L2442" target="_blank" rel="noopener"><code>chooseEwaldParams_certified</code></a></td><td>Parameter selector satisfies realBound + recipBound ≤ tol</td></tr>
+          <tr data-cat="ewaldb"><td class="num"><code>T-75</code></td><td><code>ForceField.EwaldBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/ForceField/EwaldBounds.lean#L2509" target="_blank" rel="noopener"><code>chooseEwaldParams_ewald_error_le</code></a></td><td>Combined omitted lattice real + Fourier truncation | U<sub>tail</sub>| ≤ tol</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-76</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L36" target="_blank" rel="noopener"><code>roundRat_binary64_up_ge</code></a></td><td>Finite upward-rounded roundRatUp64 q satisfies (q:ℝ) ≤ toReal</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-77</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L102" target="_blank" rel="noopener"><code>ljForceErrorBoundCert_ge</code></a></td><td>Rational ljForceErrorBoundCert (with sqrt3Upper) ≥ ljForceErrorBound</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-78</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L207" target="_blank" rel="noopener"><code>ljMultiForceErrorBoundCert_ge</code></a></td><td>Rational ljMultiForceErrorBoundCert ≥ ljMultiForceErrorBound</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-79</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L253" target="_blank" rel="noopener"><code>ljPairForceEval_error_cert</code></a></td><td>End-to-end IsLJPairForceEval error ≤ toReal(roundRatUp64  B<sub>pair</sub>)</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-80</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L294" target="_blank" rel="noopener"><code>ljTotalForceAccum_error_cert</code></a></td><td>End-to-end M-neighbor LJ error ≤ toReal(roundRatUp64  B<sub>multi</sub>)</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-81</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L509" target="_blank" rel="noopener"><code>realFullBoundCert_ge</code></a></td><td>Certified interval realFullBoundCert ≥ realFullBound</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-82</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L733" target="_blank" rel="noopener"><code>recipSlabCert_ge</code></a></td><td>Certified interval recipSlabCert ≥ recipSlabOf</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-83</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L827" target="_blank" rel="noopener"><code>recipTruncBoundCert_ge</code></a></td><td>Certified interval recipTruncBoundCert ≥ recipTruncBound</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-84</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L1230" target="_blank" rel="noopener"><code>chooseEwaldParamsCert_certified</code></a></td><td>Constructive chooseEwaldParamsCert dominates real/recip bounds with sum ≤ tol</td></tr>
+          <tr data-cat="certq"><td class="num"><code>T-85</code></td><td><code>CertifiedBounds</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/CertifiedBounds.lean#L1546" target="_blank" rel="noopener"><code>chooseEwaldParamsCert_ewald_error_le</code></a></td><td>End-to-end Ewald lattice + Fourier truncation | U<sub>tail</sub>| ≤ realBound+recipBound ≤ tol</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-01</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L926" target="_blank" rel="noopener"><code>witness_verletBuild_complete</code></a></td><td>verletBuild_complete (N=2, L=12, 3<sup>3</sup> grid, r<sub>c</sub>=5/2, r<sub>skin</sub>=1/2, δ<sub>r</sub>=10<sup>-3</sup>)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-02</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L961" target="_blank" rel="noopener"><code>witness_certifiedDeltaRound_binary32</code></a></td><td>certifiedDeltaRound binary32 positivity &amp; margin (L=16, 4<sup>3</sup> grid, r<sub>list</sub>=3, X<sub>max</sub>=2, useDiv=false)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-03</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L981" target="_blank" rel="noopener"><code>witness_certifiedDeltaRound_binary64</code></a></td><td>certifiedDeltaRound binary64 positivity &amp; margin (L=16, 4<sup>3</sup> grid, r<sub>list</sub>=3, X<sub>max</sub>=2, useDiv=true)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-04</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1003" target="_blank" rel="noopener"><code>witness_verletBuildFP_complete</code></a></td><td>verletBuildFP_complete (FloatFormat.binary32, parametric useDiv : Bool, N=2, L=16, 4<sup>3</sup> grid, r<sub>c</sub>=2, r<sub>skin</sub>=1, δ<sub>r</sub>=10<sup>-3</sup>)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-05</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1020" target="_blank" rel="noopener"><code>witness_verletBuildFP_complete_binary32</code></a></td><td>verletBuildFP_complete_binary32 (N=2, L=16, 4<sup>3</sup> grid, r<sub>c</sub>=2, r<sub>skin</sub>=1, useDiv=false, u=2<sup>-24</sup>, δ<sub>r</sub>=10<sup>-3</sup>)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-06</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1049" target="_blank" rel="noopener"><code>witness_verletBuildFP_complete_binary64</code></a></td><td>verletBuildFP_complete_binary64 (N=2, L=16, 4<sup>3</sup> grid, r<sub>c</sub>=2, r<sub>skin</sub>=1, useDiv=true, u=2<sup>-53</sup>, δ<sub>r</sub>=10<sup>-3</sup>)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-07</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1078" target="_blank" rel="noopener"><code>witness_ljPairForce_error_binary32</code></a></td><td>ljPairForce_error_binary32 (d = ⟨2, 0, 0⟩, ε=σ=1)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-08</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1112" target="_blank" rel="noopener"><code>witness_ljPairForce_error_binary64</code></a></td><td>ljPairForce_error_binary64 (d = ⟨2, 0, 0⟩, ε=σ=1)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-09</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1155" target="_blank" rel="noopener"><code>witness_ljPairForce_diffPos_error_binary32</code></a></td><td>ljPairForce_diffPos_error_binary32 (Sterbenz Model.sub 4 2, binary32)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-10</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1245" target="_blank" rel="noopener"><code>witness_ljPairForce_diffPos_error_binary64</code></a></td><td>ljPairForce_diffPos_error_binary64 (Sterbenz Model.sub 4 2, binary64)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-11</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1349" target="_blank" rel="noopener"><code>witness_ljPairForcePtx_error</code></a></td><td>ljPairForcePtx_error (yxz wp.dot FMA PTX schedule, binary32)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-12</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1389" target="_blank" rel="noopener"><code>witness_ljTotalForce_error</code></a></td><td>ljTotalForce_error (M=2 left-fold Model.add, binary32)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-13</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1499" target="_blank" rel="noopener"><code>witness_ljTotalForceFma_error</code></a></td><td>ljTotalForceFma_error (M=2 SASS fma(-coeff, d, acc), binary32)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-14</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1609" target="_blank" rel="noopener"><code>witness_ljTotalForceSubMul_error</code></a></td><td>ljTotalForceSubMul_error (M=2 PTX sub(acc, mul(d, coeff)), binary32)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-15</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1717" target="_blank" rel="noopener"><code>witness_ljForceErrorBoundCert_ge</code></a></td><td>ljForceErrorBoundCert_ge (binary32 rational upper bound vs real formula)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-16</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1730" target="_blank" rel="noopener"><code>witness_ljMultiForceErrorBoundCert_ge</code></a></td><td>ljMultiForceErrorBoundCert_ge (M=12 rational multi-neighbor certificate)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-17</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1741" target="_blank" rel="noopener"><code>witness_realFullBoundCert_ge</code></a></td><td>realFullBoundCert_ge (L=3, k<sub>e</sub>=1, α=3, r<sub>c</sub>=1, Q<sub>1</sub>=2, Q<sub>2</sub>=2)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-18</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1752" target="_blank" rel="noopener"><code>witness_recipSlabCert_ge</code></a></td><td>recipSlabCert_ge (concrete Fourier slab upper bound: k<sub>e</sub>=1, V=27, Q<sub>1</sub>=2, λ=3, k<sub>max</sub>=4)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-19</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1785" target="_blank" rel="noopener"><code>witness_recipTruncBoundCert_ge</code></a></td><td>recipTruncBoundCert_ge (concrete Fourier truncation bound: L=3, k<sub>e</sub>=1, α=3, Q<sub>1</sub>=2, k<sub>max</sub>=(4,4,4))</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-20</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1796" target="_blank" rel="noopener"><code>witness_chooseEwaldParams_ewald_error_le</code></a></td><td>chooseEwaldParams_ewald_error_le (N=2, L=3, q=![1,-1], Q<sub>2</sub>=2, r<sub>c</sub>=1, tol=10<sup>-3</sup>, k_max = chosen.2.1)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-21</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1826" target="_blank" rel="noopener"><code>witness_chooseEwaldParamsCert_ewald_error_le</code></a></td><td>chooseEwaldParamsCert_ewald_error_le (constructive ℚ Ewald tail witness: N=2, L=3, q=![1,-1], r<sub>c</sub>=1, tol=10<sup>-3</sup>)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-22</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1868" target="_blank" rel="noopener"><code>witness_dihedralForce_eq_neg_grad</code></a></td><td>dihedralForce_eq_neg_grad (non-collinear 4-atom geometry, F = &minus;∇ U)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-23</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L1897" target="_blank" rel="noopener"><code>witness_ewaldForce_eq_neg_grad</code></a></td><td>ewaldForce_eq_neg_grad (N=3, q=![1,-2,1], exclusion (0,1), 1–4 pair (1,2), r<sub>c</sub>=4 &lt; 10/2)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-24</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2042" target="_blank" rel="noopener"><code>witness_verlet_symplectic</code></a></td><td>verlet_symplectic (3D harmonic oscillator U(q)=(1/2)&Vert;q&Vert;&sup2;, F(q)=&minus;q, m=1, &Delta;t=0.1)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-25</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2276" target="_blank" rel="noopener"><code>witness_ljPairForceEval_error_cert</code></a></td><td>ljPairForceEval_error_cert (d=&lang;2,0,0&rang;, &epsilon;=&sigma;=1, binary32, proven roundRatUp64 finiteness)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-26</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2335" target="_blank" rel="noopener"><code>witness_ljTotalForceAccum_error_cert</code></a></td><td>ljTotalForceAccum_error_cert (co-directional M=2 sum, binary32, proven roundRatUp64 finiteness)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-27</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2473" target="_blank" rel="noopener"><code>witness_verletReuse_complete_of_top2</code></a></td><td>verletReuse_complete_of_top2 (N=2, L=12, atoms crossing periodic wrap x=0/12)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-28</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2531" target="_blank" rel="noopener"><code>witness_bspline_order4_5_partition_deriv</code></a></td><td>Cardinal B-spline orders 4 &amp; 5 (bspline_partition_of_unity, hasDerivAt_bspline)</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-29</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2558" target="_blank" rel="noopener"><code>witness_spmeRecipForce_eq_neg_grad</code></a></td><td>spmeRecipForce_eq_neg_grad (N=2, 4&sup3; mesh, order 4, q=![1,&minus;1])</td></tr>
+          <tr data-cat="witnesses"><td class="num"><code>W-30</code></td><td><code>Witnesses</code></td><td><a href="https://github.com/protortyp/atoms/blob/develop/lean/AtomsLean/Witnesses.lean#L2604" target="_blank" rel="noopener"><code>witness_spmeEnergy_total_eq_neg_grad</code></a></td><td>spmeEnergy_total_eq_neg_grad (N=3, 4&sup3; mesh, order 4, exclusion (0,1) + 1&ndash;4 pair (1,2))</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="reproduce">
+      <h2>Reproducibility</h2>
+      <p>Verify all Lean 4 proofs, audit emitted PTX, run the test suite, and rebuild figures and PDFs:</p>
+      <div class="copy-row">
+        <button type="button" id="copy-repro-btn" class="btn">Copy Commands</button>
+        <span id="repro-copy-status" class="copy-feedback" aria-live="polite"></span>
+      </div>
+      <pre><code id="repro-code">cd lean &amp;&amp; lake build &amp;&amp; cd ..
+./scripts/check_lean.sh
+uv run python scripts/audit_ptx.py --markdown
+uv run pytest
+bash scripts/reproduce_paper.sh</code></pre>
+    </section>
+
+    <section id="bibtex">
+      <h2>BibTeX</h2>
+      <div class="copy-row">
+        <button type="button" id="copy-bibtex-btn" class="btn">Copy BibTeX</button>
+        <span id="copy-status" class="copy-feedback" aria-live="polite"></span>
+      </div>
+      <pre><code id="bibtex-code">@misc{engel2026atoms,
+  author       = {Engel, Christian},
+  title        = {atoms: Machine-Checked Force Fields, Numerical Error Certificates, and PTX-Audited GPU Molecular Dynamics},
+  year         = {2026},
+  howpublished = {\url{https://github.com/protortyp/atoms}},
+  url          = {https://protortyp.github.io/atoms/}
+}</code></pre>
+    </section>
+
+    <footer>
+      <code>protortyp/atoms</code> &middot; Christian Engel &middot; MIT License &middot; <a href="paper/main.pdf">Paper (PDF)</a> &middot; <a href="https://github.com/protortyp/atoms" target="_blank" rel="noopener">GitHub</a>
+    </footer>
+  </main>
+</body>
+</html>

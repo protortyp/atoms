@@ -1,0 +1,20 @@
+name = "AtomsLean"
+version = "0.1.0"
+defaultTargets = ["AtomsLean", "atoms-oracle"]
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4.git"
+rev = "v4.36.0"
+
+[[require]]
+name = "floatlib"
+git = "https://github.com/lean-dojo/FloatLib.git"
+rev = "d24844f039320a024c7548f992920562d9a71a60"
+
+[[lean_lib]]
+name = "AtomsLean"
+
+[[lean_exe]]
+name = "atoms-oracle"
+root = "Main"
