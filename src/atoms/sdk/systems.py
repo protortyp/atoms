@@ -953,10 +953,11 @@ class MolecularSystem:
             if self.box is not None
             else "None"
         )
+        rc_s = f"{self.rc:g}" if self.rc is not None else "None"
         return (
             f"MolecularSystem(n_atoms={self.n_atoms}, bonds={len(self.amber.bonds)}, "
             f"angles={len(self.amber.angles)}, dihedrals={len(self.amber.dihedrals)}, "
-            f"box={box_s}, rc={self.rc!r}, electrostatics={self.electrostatics!r})"
+            f"box={box_s}, rc={rc_s}, electrostatics={self.electrostatics!r})"
         )
 
     @classmethod
@@ -1376,7 +1377,7 @@ class MolecularSystem:
         positions: ArrayLike,
         *,
         precision: DTypeLike = "float32",
-        device: str = "cuda:0",
+        device: str = "auto",
         autodiff: bool = False,
         chunk_size: int | None = None,
     ) -> BatchedAmberResult:
@@ -1384,7 +1385,11 @@ class MolecularSystem:
         autodiff_flag = _validate_bool(autodiff, "autodiff")
         wp.init()
         np_dtype, _, vec_t, _ = resolve_dtype(precision)
-        dev = str(wp.get_device(device))
+        if isinstance(device, str) and device.strip().lower() == "auto":
+            resolved_device: Any = "cuda:0" if wp.is_cuda_available() else "cpu"
+        else:
+            resolved_device = device
+        dev = str(wp.get_device(resolved_device))
 
         ensure_no_bool(positions, "positions")
         pos_arr = np.asarray(positions, dtype=np_dtype)

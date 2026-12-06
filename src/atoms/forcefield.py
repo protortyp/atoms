@@ -39,6 +39,12 @@ class AmberResult:
     terms: dict[str, float]
     forces: np.ndarray
 
+    def __repr__(self) -> str:
+        return (
+            f"AmberResult(energy={self.energy:.6g}, terms={list(self.terms)}, "
+            f"forces=array(shape={self.forces.shape}, dtype={self.forces.dtype}))"
+        )
+
 
 @dataclass(frozen=True)
 class BatchedAmberResult:
@@ -47,6 +53,14 @@ class BatchedAmberResult:
     energies: np.ndarray
     terms: dict[str, np.ndarray]
     forces: np.ndarray
+
+    def __repr__(self) -> str:
+        batch_size = int(self.energies.shape[0])
+        n_atoms = int(self.forces.shape[1]) if self.forces.ndim == 3 else 0
+        return (
+            f"BatchedAmberResult(batch_size={batch_size}, n_atoms={n_atoms}, "
+            f"terms={list(self.terms)}, dtype={self.energies.dtype})"
+        )
 
 
 def _to_index(value: int) -> int:
@@ -261,6 +275,13 @@ class AmberSystem:
         self.skip_starts = skip_starts
         self.skip_ends = skip_ends
         self.skip_neighbors = np.array(skip_flat, dtype=np.int32)
+
+    def __repr__(self) -> str:
+        return (
+            f"AmberSystem(n_atoms={self.n_atoms}, bonds={len(self.bonds)}, "
+            f"angles={len(self.angles)}, dihedrals={len(self.dihedrals)}, "
+            f"exclusions={len(self.exclusions)}, pairs14={len(self.pairs14)})"
+        )
 
 
 def _build_force_csr(

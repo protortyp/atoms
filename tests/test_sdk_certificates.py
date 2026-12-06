@@ -587,3 +587,72 @@ class TestCertificateReport:
         assert type(d_ew["ewald_info"]["alpha"]) is float
         assert all(type(k) is int for k in d_ew["ewald_info"]["kmax"])
         json.dumps(d_ew, allow_nan=False)
+
+    def test_str_repr_and_concise_vs_verbose_summary(self) -> None:
+        nl = certify_neighbor_list(
+            (3.4319999999999995, 3.4319999999999995, 3.4319999999999995),
+            rc=0.85,
+            r_skin=0.119175,
+            dtype=np.float32,
+        )
+        ew = certify_ewald((3.0, 3.0, 3.0), rc=1.0, tol=5e-4, charges=[1.0, -1.0])
+        lj = LJForceErrorCertificate(
+            fmt="binary32",
+            r_min=0.3,
+            r_max=0.85,
+            sigma=0.3405,
+            epsilon=0.996,
+            n_neighbors=12,
+            pair_bound=1e-5,
+            multi_bound=1.23e-4,
+            f_max=50.0,
+            include_diff_d=True,
+            certified=True,
+            lean_theorem=LJ_FORCE_THEOREM,
+            caveats=("caveat A", "caveat B"),
+        )
+        prov = {
+            "atoms_version": "1.0.1",
+            "system_kind": "lj",
+            "execution_method": "verlet",
+            "precision": "float32",
+            "device": "cuda:0",
+            "step_count": 2000,
+        }
+        report = CertificateReport(neighbor_list=nl, ewald=ew, lj_force=lj, provenance=prov)
+
+        # __str__ delegates to default summary() and repr() is compact single-line (< 200 chars).
+        for obj in (nl, ew, lj, report):
+            assert str(obj) == obj.summary()
+            r = repr(obj)
+            assert "\n" not in r
+            assert len(r) < 200
+
+        assert "step=2000" in repr(report)
+        assert "step=" not in repr(CertificateReport(neighbor_list=nl))
+
+        # Box formatting eliminates IEEE float noise.
+        assert "(3.432, 3.432, 3.432) nm" in nl.summary()
+        assert "3.4319999999999995" not in nl.summary()
+        assert "(3.432, 3.432, 3.432) nm" in report.summary()
+        assert "3.4319999999999995" not in report.summary()
+
+        # Default report summary is concise (<= 10 lines); verbose=True includes full TCB & caveats.
+        brief = report.summary()
+        verbose = report.summary(verbose=True)
+        assert len(brief.splitlines()) <= 10
+        assert ".summary(verbose=True)" in brief
+        assert DEFAULT_TCB_BOUNDARY in verbose
+        assert NEIGHBOR_LIST_THEOREM_F32 in verbose
+        assert EWALD_THEOREM in verbose
+        assert LJ_FORCE_THEOREM in verbose
+        assert "caveats:" in verbose
+        assert report.summary(True) == verbose
+
+        # Invalid certificate surfaces its failure reason directly in the default summary.
+        nl_bad = certify_neighbor_list(
+            (10.0, 10.0, 10.0), rc=2.5, r_skin=1e-4, max_abs_coord=1e5, dtype=np.float32
+        )
+        bad_report = CertificateReport(neighbor_list=nl_bad)
+        assert "Fail-closed invalid" in bad_report.summary()
+        assert "Fail-closed invalid" in nl_bad.summary()

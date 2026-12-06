@@ -137,7 +137,8 @@ def test_lj_argon_verlet_nve_autodiff_certify_diagnostics() -> None:
         assert max_err < 1e-10, f"LJ f64 autodiff mismatch: {max_err:.3e}"
 
         # Assign Maxwell-Boltzmann velocities at 94.4 K and check NVE conservation over 50 steps.
-        vel = sim.set_velocities_to_temperature(94.4, seed=123, remove_com=True)
+        assert sim.set_velocities_to_temperature(94.4, seed=123, remove_com=True) is None
+        vel = sim.velocities
         assert vel.shape == (system.n_atoms, 3)
         com_v = np.sum(system.masses[:, None] * vel, axis=0) / float(np.sum(system.masses))
         assert float(np.linalg.norm(com_v)) < 1e-12
@@ -1682,3 +1683,115 @@ def test_certify_lj_large_n_rmin_user_bounds_and_custom_forces() -> None:
 
         with pytest.raises(ValueError, match="custom_forces"):
             sim_cf.certify(include_lj_bound=True)
+
+
+def test_python_ux_polish_ergonomics_and_reprs(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import sys
+
+    import atoms
+    from atoms import (
+        AmberResult,
+        BatchedAmberResult,
+        EwaldResult,
+        LJResult,
+        SPMEResult,
+        VerletResult,
+    )
+
+    # 1. Default import + simulation run emits zero NVIDIA Warp INFO spam; ATOMS_VERBOSE=1 enables it.
+    probe = (
+        "import atoms; "
+        "sys_lj = atoms.LJSystem.argon(n_side=4); "
+        "sim = atoms.Simulation(sys_lj, precision='float32'); "
+        "sim.step(2); sim.close(); print('OK')"
+    )
+    env_quiet = {k: v for k, v in os.environ.items() if k != "ATOMS_VERBOSE"}
+    proc_quiet = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env=env_quiet,
+        check=True,
+    )
+    assert proc_quiet.stdout.strip() == "OK"
+    assert "Warp " not in proc_quiet.stdout
+    assert "Module atoms_" not in proc_quiet.stdout
+
+    env_verbose = {**env_quiet, "ATOMS_VERBOSE": "1"}
+    proc_verbose = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env=env_verbose,
+        check=True,
+    )
+    assert "Warp " in proc_verbose.stdout
+
+    # 2. device="auto", single-reporter step(), len(reporter)/len(traj), kinetic_energy & temperature_k.
+    system = LJSystem.argon(n_side=4)
+    buf = io.StringIO()
+    logger = StateLogger(interval=5, stream=buf)
+    traj_rep = TrajectoryReporter(interval=5, path=tmp_path / "ux.npz", include_potential=False)
+    cb_rep = CallbackReporter(5, lambda _st: None)
+
+    with Simulation(system, VerletIntegrator(dt=0.002), precision="float32") as sim:
+        assert sim.device in ("cuda:0", "cpu")
+        assert sim.set_velocities_to_temperature(94.4, seed=7) is None
+
+        st_init = sim.state(include_potential=False)
+        assert sim.kinetic_energy == pytest.approx(st_init.kinetic_energy, rel=1e-12)
+        assert sim.temperature_k == pytest.approx(st_init.temperature_k, rel=1e-12)
+        assert st_init.n_atoms == system.n_atoms
+
+        # Single reporter passed without list wrapper.
+        st_mid = sim.step(10, reporters=logger)
+        assert st_mid.step == 10
+        assert "step" in buf.getvalue()
+
+        # Single TrajectoryReporter (which defines __len__) also works without list wrapper.
+        st_end = sim.step(10, reporters=traj_rep)
+        assert st_end.step == 20
+        assert len(traj_rep) == 2
+        assert traj_rep.temperatures_k == traj_rep.temperatures
+        traj = traj_rep.to_trajectory()
+        assert len(traj) == 2
+
+        # Compact single-line reprs (< 200 chars) on SDK objects.
+        open_sim_repr = repr(sim)
+        assert "closed=True" not in open_sim_repr
+        for obj in (st_init, st_end, sim, logger, traj_rep, cb_rep, sim.certify()):
+            r = repr(obj)
+            assert "\n" not in r
+            assert len(r) < 200
+
+    assert "closed=True" in repr(sim)
+    assert len(repr(sim)) < 200
+
+    # 3. MolecularSystem.evaluate_batch default device="auto" + core dataclass compact reprs.
+    mol = _make_periodic_charged_dimers()
+    assert "rc=0.9," in repr(mol)
+    batch_coords = np.stack([mol.positions, mol.positions + 0.01], axis=0)
+    batch_res = mol.evaluate_batch(batch_coords, precision="float32")
+    assert isinstance(batch_res, BatchedAmberResult)
+
+    core_objs = [
+        mol.amber,
+        batch_res,
+        LJResult(energy=-1.5, lrc=-0.1, forces=np.zeros((10, 3))),
+        VerletResult(
+            positions=np.zeros((10, 3)),
+            velocities=np.zeros((10, 3)),
+            forces=np.zeros((10, 3)),
+        ),
+        AmberResult(energy=2.5, terms={"bond": 1.0, "lj": 1.5}, forces=np.zeros((10, 3))),
+        EwaldResult(energy=-3.0, terms={"real": -2.0, "recip": -1.0}, forces=np.zeros((10, 3))),
+        SPMEResult(energy=-3.0, terms={"real": -2.0, "recip": -1.0}, forces=np.zeros((10, 3))),
+    ]
+    for obj in core_objs:
+        r = repr(obj)
+        assert "\n" not in r
+        assert len(r) < 200
+
+    assert atoms.__version__

@@ -64,11 +64,10 @@ import atoms
 system = atoms.LJSystem.argon(n_side=6)  # 864 atoms, FCC liquid density
 integrator = atoms.VerletIntegrator(dt=0.002)
 
-with atoms.Simulation(system, integrator, precision="float32", device="cuda:0") as sim:
-    sim.minimize(max_iter=100)
+with atoms.Simulation(system, integrator, precision="float32") as sim:
     sim.set_velocities_to_temperature(94.4, seed=42)
-    sim.step(2000, reporters=[atoms.StateLogger(interval=500)])
-    print(sim.certify().summary())
+    sim.step(2000, reporters=atoms.StateLogger(interval=500))
+    print(sim.certify())
 PY</code></pre>
       <p>See the <a href="https://github.com/protortyp/atoms/blob/develop/docs/SDK.md" target="_blank" rel="noopener">SDK Reference</a> and <a href="https://github.com/protortyp/atoms/tree/develop/examples" target="_blank" rel="noopener">examples/</a> for GPU SPME water (<code>WaterSystem.spce</code>), OpenMM import (<code>MolecularSystem.from_openmm</code>), reverse-mode autodiff, and certified error bounds.</p>
     </section>
